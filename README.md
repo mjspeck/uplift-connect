@@ -22,8 +22,8 @@ Control your **Uplift standing desk from your Mac** over its Bluetooth adapter, 
 - **MCP server**: let an AI agent read the height, move the desk, and answer "how much did I stand this week?"
 - **Python API**: `async with Desk.connect() as desk: await desk.move_to_height(41)`.
 
-| Menu-bar history window | `uplift history` in the terminal |
-|---|---|
+| Menu-bar history window                    | `uplift history` in the terminal     |
+| ------------------------------------------ | ------------------------------------ |
 | ![History window](docs/history-window.png) | ![History TUI](docs/history-tui.png) |
 
 <sub>Screenshots use sample data.</sub>
@@ -59,14 +59,14 @@ Click **Allow** when macOS asks for Bluetooth access, then turn on **Open at Log
 
 The status item shows the desk height (e.g. `41.4″`). Its menu has:
 
-| Item | What it does |
-|---|---|
-| Height · connection status | Live height and Bluetooth state |
-| **Today: Sitting 3h 12m · Standing 1h 05m** | Click to open the history chart |
-| Preset 1–4 | Same as the keypad's memory buttons (shortcuts `1`–`4` while the menu is open) |
-| Nudge Up / Nudge Down | One ~1.3″ step (`k` / `j`) |
-| Stop | Halt any movement (`.`) |
-| Open at Login | Start the app when you log in, so tracking never misses a day |
+| Item                                        | What it does                                                                   |
+| ------------------------------------------- | ------------------------------------------------------------------------------ |
+| Height · connection status                  | Live height and Bluetooth state                                                |
+| **Today: Sitting 3h 12m · Standing 1h 05m** | Click to open the history chart                                                |
+| Preset 1–4                                  | Same as the keypad's memory buttons (shortcuts `1`–`4` while the menu is open) |
+| Nudge Up / Nudge Down                       | One ~1.3″ step (`k` / `j`)                                                     |
+| Stop                                        | Halt any movement (`.`)                                                        |
+| Open at Login                               | Start the app when you log in, so tracking never misses a day                  |
 
 The **history window** charts sitting vs standing hours per day for the last 7, 30, or 90 days, a year, or any custom date range, with totals, standing share, and average standing time per tracked day. Ranges longer than about three months are shown per week.
 
@@ -95,13 +95,13 @@ Add the server to Claude Code (or any MCP client that runs stdio servers):
 claude mcp add uplift-desk -- uv --directory /path/to/uplift-connect run uplift-mcp
 ```
 
-| Tool | Description |
-|---|---|
-| `get_desk_height` | Current height in inches |
-| `move_desk_to_preset` | Go to preset 1–4 |
-| `move_desk_to_height` | Go to a height between 20″ and 55″ |
-| `nudge_desk` | One step up or down |
-| `get_desk_usage` | Sitting and standing minutes per day for the last N days |
+| Tool                  | Description                                              |
+| --------------------- | -------------------------------------------------------- |
+| `get_desk_height`     | Current height in inches                                 |
+| `move_desk_to_preset` | Go to preset 1–4                                         |
+| `move_desk_to_height` | Go to a height between 20″ and 55″                       |
+| `nudge_desk`          | One step up or down                                      |
+| `get_desk_usage`      | Sitting and standing minutes per day for the last N days |
 
 Movement tools wait until the desk stops and return the final height. The server tells agents to move the desk only when you ask.
 
@@ -134,13 +134,13 @@ The log lives in `~/Library/Application Support/uplift-connect/desk.db` (SQLite,
 
 ## Troubleshooting
 
-| Symptom | Fix |
-|---|---|
-| `could not find an Uplift desk` | Make sure the desk has power and is in Bluetooth range. If a phone (e.g. the Uplift app) is connected to the adapter, disconnect it: the adapter stops advertising while another device holds a connection. |
-| The menu bar says Bluetooth access denied | System Settings › Privacy & Security › Bluetooth › enable **Uplift Connect**. |
-| macOS asks for Bluetooth access again after every rebuild | Run `macos/scripts/create-signing-identity.sh` once and rebuild. Without it the app is signed ad-hoc, and each build looks like a new app to macOS. |
-| The menu-bar icon is missing | macOS may have tucked it into the overflow (`«`) area of the menu bar. |
-| Heights look wrong | The desk must display inches; heights are read in the desk's display unit. |
+| Symptom                                                   | Fix                                                                                                                                                                                                         |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `could not find an Uplift desk`                           | Make sure the desk has power and is in Bluetooth range. If a phone (e.g. the Uplift app) is connected to the adapter, disconnect it: the adapter stops advertising while another device holds a connection. |
+| The menu bar says Bluetooth access denied                 | System Settings › Privacy & Security › Bluetooth › enable **Uplift Connect**.                                                                                                                               |
+| macOS asks for Bluetooth access again after every rebuild | Run `macos/scripts/create-signing-identity.sh` once and rebuild. Without it the app is signed ad-hoc, and each build looks like a new app to macOS.                                                         |
+| The menu-bar icon is missing                              | macOS may have tucked it into the overflow (`«`) area of the menu bar.                                                                                                                                      |
+| Heights look wrong                                        | The desk must display inches; heights are read in the desk's display unit.                                                                                                                                  |
 
 ## Development
 
@@ -153,25 +153,25 @@ cd macos && swift test                 # Swift tests
 
 Commits and pull request titles follow [Conventional Commits](https://www.conventionalcommits.org/). Changes reach `main` through pull requests, and merging requires the CI, Conventional Commits, security, CodeQL, and dependency review checks to pass. See [SECURITY.md](SECURITY.md) to report a vulnerability.
 
-| Path | Contents |
-|---|---|
+| Path                  | Contents                                                                                                                        |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `src/uplift_connect/` | Python package: `protocol.py` (wire format), `desk.py` (API), `usage.py` (reports), `cli.py`, `history_tui.py`, `mcp_server.py` |
-| `macos/` | SwiftPM package: `UpliftProtocol`, `UpliftTracking` (SQLite log), `UpliftMenuBar` (the app) |
+| `macos/`              | SwiftPM package: `UpliftProtocol`, `UpliftTracking` (SQLite log), `UpliftMenuBar` (the app)                                     |
 
 <details>
 <summary>Bluetooth protocol</summary>
 
 Commands are written to characteristic `FE61`; notifications arrive on `FE62`. Frames are `F1 F1 | opcode | len | payload | checksum | 7E` (notifications start with `F2 F2`), with `checksum = (opcode + len + sum(payload)) & 0xFF`. Frame boundaries come from the length byte, because `7E` can also appear as a checksum.
 
-| Opcode | Direction | Meaning |
-|---|---|---|
-| `00` | command | wake (sent 3× before each action) |
-| `01` / `02` | command | move up / down: one ~1.3″ step, continuous if resent every 200 ms |
-| `05` `06` `27` `28` | command | go to preset 1–4 |
-| `07` | command | sync: the desk replies with its presets and current height |
-| `2B` | command | stop (the desk coasts a further ~0.5–0.9″) |
-| `01` | notification | height: big-endian u16 in tenths of an inch, then one unknown byte |
-| `25`–`28` | notification | presets 1–4 as raw motor counts |
+| Opcode              | Direction    | Meaning                                                            |
+| ------------------- | ------------ | ------------------------------------------------------------------ |
+| `00`                | command      | wake (sent 3× before each action)                                  |
+| `01` / `02`         | command      | move up / down: one ~1.3″ step, continuous if resent every 200 ms  |
+| `05` `06` `27` `28` | command      | go to preset 1–4                                                   |
+| `07`                | command      | sync: the desk replies with its presets and current height         |
+| `2B`                | command      | stop (the desk coasts a further ~0.5–0.9″)                         |
+| `01`                | notification | height: big-endian u16 in tenths of an inch, then one unknown byte |
+| `25`–`28`           | notification | presets 1–4 as raw motor counts                                    |
 
 While anything is connected the adapter stops advertising; other programs on the same Mac reach it through the existing connection.
 
