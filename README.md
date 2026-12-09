@@ -70,7 +70,7 @@ The status item shows the desk height (e.g. `41.4″`), and optionally how long 
 | Show Time at Height                         | Add the time at the current height to the menu bar. It restarts when the desk moves or when you come back from a break of 15 minutes or more (screen locked, Mac asleep, or idle); it survives relaunches |
 | Open at Login                               | Start the app when you log in, so tracking never misses a day                                                                                                                                             |
 
-The **history window** charts sitting vs standing hours per day for the last 7, 30, or 90 days, a year, or any custom date range, with totals, standing share, and average standing time per tracked day. Ranges longer than about three months are shown per week.
+The **history window** charts sitting vs standing time hour by hour for today, or per day for the last 7, 30, or 90 days, a year, or any custom date range, with totals, standing share, and average standing time per tracked day. Ranges longer than about three months are shown per week.
 
 ## Command line
 
@@ -85,7 +85,7 @@ uv run uplift history              # interactive sitting/standing chart
 uv run uplift report --days 7      # the same totals as a plain table
 ```
 
-In `uplift history`, press `1`–`4` for 7 days / 30 days / 90 days / 1 year, `c` to type a custom `YYYY-MM-DD` range (Enter to apply, Esc to close), `r` to refresh, and `q` to quit.
+In `uplift history`, press `t` for today (hour by hour), `1`–`4` for 7 days / 30 days / 90 days / 1 year, `c` to type a custom `YYYY-MM-DD` range (Enter to apply, Esc to close), `r` to refresh, and `q` to quit.
 
 Global options go before the command, e.g. `uplift --timeout 5 status`. With more than one desk nearby, set `UPLIFT_DESK_ADDRESS` to the address `uplift scan` prints (on macOS this is a Bluetooth UUID, not a MAC address).
 

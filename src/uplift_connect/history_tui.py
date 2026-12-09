@@ -1,5 +1,6 @@
-"""``uplift history``: terminal chart of daily sitting/standing time."""
+"""``uplift history``: terminal chart of sitting/standing time, hour by hour for today or per day over a range."""
 
+from collections.abc import Sequence
 from datetime import date, timedelta
 from pathlib import Path
 from typing import ClassVar
@@ -10,7 +11,16 @@ from textual.containers import Horizontal
 from textual.widgets import Footer, Header, Input, Label, Static
 from textual_plotext import PlotextPlot
 
-from .usage import DB_PATH, STANDING_THRESHOLD, DayUsage, UsageError, format_duration, usage_between
+from .usage import (
+    DB_PATH,
+    STANDING_THRESHOLD,
+    DayUsage,
+    HourUsage,
+    UsageError,
+    format_duration,
+    hourly_usage,
+    usage_between,
+)
 
 # Longer ranges are drawn as weekly bars so they stay readable.
 MAX_DAILY_BARS = 92
@@ -32,6 +42,13 @@ def _weekly(usage: list[DayUsage]) -> list[DayUsage]:
     return list(weeks.values())
 
 
+def _hour_labels(hours: list[HourUsage]) -> list[str]:
+    """``09`` style, or ``09:30`` style for every hour when any starts off the hour (a half-hour daylight-saving
+    change)."""
+    style = "%H" if all(h.start.minute == 0 for h in hours) else "%H:%M"
+    return [h.start.strftime(style) for h in hours]
+
+
 class HistoryApp(App[None]):
     TITLE = "Desk History"
     # Otherwise Textual focuses the first input even while it is hidden, and it swallows the range keys.
@@ -44,6 +61,7 @@ class HistoryApp(App[None]):
     #summary { height: auto; padding: 0 2 1 2; }
     """
     BINDINGS: ClassVar[list[BindingType]] = [
+        ("t", "today", "Today"),
         ("1", "range(7)", "7 days"),
         ("2", "range(30)", "30 days"),
         ("3", "range(90)", "90 days"),
@@ -61,6 +79,7 @@ class HistoryApp(App[None]):
         self._fixed_today = today
         self.last = self._today()
         self.first = self.last - timedelta(days=6)
+        self.hourly = False
 
     def _today(self) -> date:
         return self._fixed_today or date.today()
@@ -79,9 +98,15 @@ class HistoryApp(App[None]):
     def on_mount(self) -> None:
         self.reload()
 
+    def action_today(self) -> None:
+        self.hourly = True
+        self.action_close_custom()
+        self.reload()
+
     def action_range(self, days: int) -> None:
         self.last = self._today()
         self.first = self.last - timedelta(days=days - 1)
+        self.hourly = False
         self.action_close_custom()
         self.reload()
 
@@ -109,6 +134,7 @@ class HistoryApp(App[None]):
             self.notify("The end date is before the start date", severity="error")
             return
         self.first, self.last = first, last
+        self.hourly = False
         self.reload()
 
     def reload(self) -> None:
@@ -117,20 +143,34 @@ class HistoryApp(App[None]):
         plt = chart.plt
         plt.clear_data()
         plt.clear_figure()
+        bars: Sequence[DayUsage | HourUsage]
         try:
-            usage = usage_between(self.first, self.last, self.threshold, self.db_path)
+            if self.hourly:
+                # Today moves at midnight, so a refresh after midnight shows the new day.
+                self.first = self.last = self._today()
+                hours = hourly_usage(self.last, self.threshold, self.db_path)
+                bars, labels = hours, _hour_labels(hours)
+                unit, ylabel, title = 60, "minutes per hour", f"Today, {self.last:%b %d, %Y}"
+                # Hourly buckets all belong to one day.
+                tracked_days = 1 if any(h.sitting or h.standing for h in hours) else 0
+            else:
+                days = usage_between(self.first, self.last, self.threshold, self.db_path)
+                weekly = len(days) > MAX_DAILY_BARS
+                periods = _weekly(days) if weekly else days
+                short = len(periods) <= 14 and not weekly
+                bars, labels = periods, [f"{p.day:%a %d}" if short else f"{p.day:%b %d}" for p in periods]
+                unit, ylabel = 3600, "hours per week" if weekly else "hours per day"
+                title = f"{self.first:%b %d, %Y} – {self.last:%b %d, %Y}"
+                tracked_days = sum(1 for d in days if d.sitting or d.standing)
         except (UsageError, ValueError) as e:
             summary.update(f"[red]{e}[/red]")
             chart.refresh()
             return
 
-        weekly = len(usage) > MAX_DAILY_BARS
-        bars = _weekly(usage) if weekly else usage
-        labels = [(f"{b.day:%a %d}" if len(bars) <= 14 and not weekly else f"{b.day:%b %d}") for b in bars]
         positions = [float(i) for i in range(len(bars))]
         plt.stacked_bar(
             positions,
-            [[b.sitting.total_seconds() / 3600 for b in bars], [b.standing.total_seconds() / 3600 for b in bars]],
+            [[b.sitting.total_seconds() / unit for b in bars], [b.standing.total_seconds() / unit for b in bars]],
             labels=["Sitting", "Standing"],  # ty: ignore[unknown-argument]  # plotext's stubs omit it; runtime accepts it
             # RGB, not color names: Textual remaps ANSI palette colors to its theme (they render grey).
             # One color per series; plotext's stubs only allow a single color.
@@ -139,14 +179,13 @@ class HistoryApp(App[None]):
         )
         step = max(1, -(-len(bars) // MAX_X_LABELS))
         plt.xticks(positions[::step], labels[::step])
-        plt.ylabel("hours per week" if weekly else "hours per day")
-        plt.title(f'{self.first:%b %d, %Y} – {self.last:%b %d, %Y}  (standing ≥ {self.threshold:g}")')
+        plt.ylabel(ylabel)
+        plt.title(f'{title}  (standing ≥ {self.threshold:g}")')
         chart.refresh()
 
-        sitting = sum((d.sitting for d in usage), timedelta())
-        standing = sum((d.standing for d in usage), timedelta())
+        sitting = sum((b.sitting for b in bars), timedelta())
+        standing = sum((b.standing for b in bars), timedelta())
         tracked = (sitting + standing).total_seconds()
-        tracked_days = sum(1 for d in usage if d.sitting or d.standing)
         share = f"{standing.total_seconds() / tracked:.0%}" if tracked else "–"
         average = format_duration(standing / tracked_days) if tracked_days else "–"
         summary.update(
