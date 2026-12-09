@@ -1,0 +1,35 @@
+[project]
+name = "uplift-connect"
+version = "0.1.0"
+description = "Control Uplift standing desks over Bluetooth LE: Python API, CLI, and MCP server"
+readme = "README.md"
+authors = [
+    { name = "Matt Speck", email = "20689127+mjspeck@users.noreply.github.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "bleak>=3.1.0",
+    "mcp>=2.3.0",
+    "textual>=8.2.8",
+    "textual-plotext>=1.0.1",
+]
+
+[project.scripts]
+uplift = "uplift_connect.cli:main"
+uplift-mcp = "uplift_connect.mcp_server:main"
+
+[build-system]
+requires = ["uv_build>=0.13.2,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.14",
+]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+extend-select = ["I", "UP", "B"]

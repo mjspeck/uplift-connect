@@ -1,0 +1,166 @@
+# uplift-connect
+
+![Python 3.13](https://img.shields.io/badge/python-3.13-3776AB?logo=python&logoColor=white)
+![Swift 6](https://img.shields.io/badge/swift-6-F05138?logo=swift&logoColor=white)
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-000000?logo=apple&logoColor=white)
+![Bluetooth LE](https://img.shields.io/badge/Bluetooth-LE-0082FC?logo=bluetooth&logoColor=white)
+![MCP server](https://img.shields.io/badge/MCP-server-7C3AED)
+![uv](https://img.shields.io/badge/managed%20with-uv-DE5FE9?logo=uv&logoColor=white)
+![Textual TUI](https://img.shields.io/badge/TUI-Textual-0C7A6E)
+
+Control your **Uplift standing desk from your Mac** over its Bluetooth adapter, and **see how much of your day you spend sitting and standing**.
+
+- **Menu-bar app**: current height at a glance, one-click presets, and a chart of your sitting/standing history.
+- **`uplift` CLI**: move the desk, read its height, and browse your history in an interactive terminal chart.
+- **MCP server**: let an AI agent read the height, move the desk, and answer "how much did I stand this week?"
+- **Python API**: `async with Desk.connect() as desk: await desk.move_to_height(41)`.
+
+| Menu-bar history window | `uplift history` in the terminal |
+|---|---|
+| ![History window](docs/history-window.png) | ![History TUI](docs/history-tui.png) |
+
+<sub>Screenshots use sample data.</sub>
+
+## Requirements
+
+- An Uplift desk with the **Uplift Bluetooth adapter** (it advertises as `BLE Device XXXXXX`; GATT service `FE60`)
+- macOS 14 or later with Bluetooth on
+- [uv](https://docs.astral.sh/uv/) for the Python tools; Xcode (or the Swift 6 toolchain) for the menu-bar app
+
+## Quick start
+
+```sh
+git clone git@github.com:mjspeck/uplift-connect.git && cd uplift-connect
+uv sync
+
+uv run uplift scan        # find your desk
+uv run uplift status      # 27.5"
+uv run uplift preset 2    # go to keypad preset 2
+```
+
+Then build and start the menu-bar app so your sitting/standing time gets recorded:
+
+```sh
+macos/scripts/build-app.sh
+open "macos/build/Uplift Connect.app"
+```
+
+Click **Allow** when macOS asks for Bluetooth access, then turn on **Open at Login** in the app's menu.
+
+## Menu-bar app
+
+The status item shows the desk height (e.g. `41.4″`). Its menu has:
+
+| Item | What it does |
+|---|---|
+| Height · connection status | Live height and Bluetooth state |
+| **Today: Sitting 3h 12m · Standing 1h 05m** | Click to open the history chart |
+| Preset 1–4 | Same as the keypad's memory buttons (shortcuts `1`–`4` while the menu is open) |
+| Nudge Up / Nudge Down | One ~1.3″ step (`k` / `j`) |
+| Stop | Halt any movement (`.`) |
+| Open at Login | Start the app when you log in, so tracking never misses a day |
+
+The **history window** charts sitting vs standing hours per day for the last 7, 30, or 90 days, a year, or any custom date range, with totals, standing share, and average standing time per tracked day. Ranges longer than about three months are shown per week.
+
+## Command line
+
+```sh
+uv run uplift status               # current height
+uv run uplift preset 1             # keypad preset 1-4
+uv run uplift height 41            # move to 41", lands within ~0.3"
+uv run uplift up                   # one ~1.3" step (also: down)
+uv run uplift stop
+uv run uplift watch                # print every height change, including keypad moves
+uv run uplift history              # interactive sitting/standing chart
+uv run uplift report --days 7      # the same totals as a plain table
+```
+
+In `uplift history`, press `1`–`4` for 7 days / 30 days / 90 days / 1 year, `c` to type a custom `YYYY-MM-DD` range (Enter to apply, Esc to close), `r` to refresh, and `q` to quit.
+
+Global options go before the command, e.g. `uplift --timeout 5 status`. With more than one desk nearby, set `UPLIFT_DESK_ADDRESS` to the address `uplift scan` prints (on macOS this is a Bluetooth UUID, not a MAC address).
+
+## AI agents (MCP)
+
+Add the server to Claude Code (or any MCP client that runs stdio servers):
+
+```sh
+claude mcp add uplift-desk -- uv --directory /path/to/uplift-connect run uplift-mcp
+```
+
+| Tool | Description |
+|---|---|
+| `get_desk_height` | Current height in inches |
+| `move_desk_to_preset` | Go to preset 1–4 |
+| `move_desk_to_height` | Go to a height between 20″ and 55″ |
+| `nudge_desk` | One step up or down |
+| `get_desk_usage` | Sitting and standing minutes per day for the last N days |
+
+Movement tools wait until the desk stops and return the final height. The server tells agents to move the desk only when you ask.
+
+## Python API
+
+```python
+import asyncio
+from uplift_connect import Desk
+
+async def main():
+    async with Desk.connect() as desk:          # finds the desk, reads its height
+        print(desk.height)                      # 27.5
+        await desk.go_to_preset(2)
+        await desk.move_to_height(41.0)
+        async for height in desk.heights():     # follow keypad moves
+            print(height)
+
+asyncio.run(main())
+```
+
+Usage data: `uplift_connect.usage.daily_usage(days=7)` and `usage_between(first, last)` return per-day `sitting` / `standing` durations.
+
+## How tracking works
+
+The menu-bar app stays connected to the desk and records how long it spends at each height, **but only while you're at your Mac**: the screen is unlocked, the Mac is awake, and there's been keyboard or mouse input within the last 5 minutes. A desk left standing overnight doesn't count as standing.
+
+A height of **34.5″ or more counts as standing**. Classification happens when a report is built, so `uplift report --threshold 38` re-sorts your whole history.
+
+The log lives in `~/Library/Application Support/uplift-connect/desk.db` (SQLite, table `segments(start, end, height_in)`) and never leaves your Mac.
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `could not find an Uplift desk` | Make sure the desk has power and is in Bluetooth range. If a phone (e.g. the Uplift app) is connected to the adapter, disconnect it: the adapter stops advertising while another device holds a connection. |
+| The menu bar says Bluetooth access denied | System Settings › Privacy & Security › Bluetooth › enable **Uplift Connect**. |
+| macOS asks for Bluetooth access again after a rebuild | Expected: the app is ad-hoc signed, so each build looks like a new app to macOS. |
+| The menu-bar icon is missing | macOS may have tucked it into the overflow (`«`) area of the menu bar. |
+| Heights look wrong | The desk must display inches; heights are read in the desk's display unit. |
+
+## Development
+
+```sh
+uv run pytest && uv run ruff check     # Python
+cd macos && swift test                 # Swift
+```
+
+| Path | Contents |
+|---|---|
+| `src/uplift_connect/` | Python package: `protocol.py` (wire format), `desk.py` (API), `usage.py` (reports), `cli.py`, `history_tui.py`, `mcp_server.py` |
+| `macos/` | SwiftPM package: `UpliftProtocol`, `UpliftTracking` (SQLite log), `UpliftMenuBar` (the app) |
+
+<details>
+<summary>Bluetooth protocol</summary>
+
+Commands are written to characteristic `FE61`; notifications arrive on `FE62`. Frames are `F1 F1 | opcode | len | payload | checksum | 7E` (notifications start with `F2 F2`), with `checksum = (opcode + len + sum(payload)) & 0xFF`. Frame boundaries come from the length byte, because `7E` can also appear as a checksum.
+
+| Opcode | Direction | Meaning |
+|---|---|---|
+| `00` | command | wake (sent 3× before each action) |
+| `01` / `02` | command | move up / down: one ~1.3″ step, continuous if resent every 200 ms |
+| `05` `06` `27` `28` | command | go to preset 1–4 |
+| `07` | command | sync: the desk replies with its presets and current height |
+| `2B` | command | stop (the desk coasts a further ~0.5–0.9″) |
+| `01` | notification | height: big-endian u16 in tenths of an inch, then one unknown byte |
+| `25`–`28` | notification | presets 1–4 as raw motor counts |
+
+While anything is connected the adapter stops advertising; other programs on the same Mac reach it through the existing connection.
+
+</details>
