@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -9,7 +10,7 @@ NOW = datetime(2026, 12, 8, 15, 0)
 
 
 def make_db(path, segments):
-    with sqlite3.connect(path) as db:
+    with closing(sqlite3.connect(path)) as db, db:
         db.execute('CREATE TABLE segments (id INTEGER PRIMARY KEY, start REAL, "end" REAL, height_in REAL)')
         db.executemany(
             'INSERT INTO segments (start, "end", height_in) VALUES (?, ?, ?)',

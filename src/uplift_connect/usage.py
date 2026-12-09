@@ -6,6 +6,7 @@ input) and the desk height was known. Classification happens here, so the thresh
 
 import sqlite3
 from bisect import bisect_right
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -59,7 +60,8 @@ def usage_between(
     days = (last - first).days + 1
     # Naive datetimes are local time, so .timestamp() gives the epoch of local midnight (DST-correct).
     bounds = [datetime.combine(first + timedelta(days=i), datetime.min.time()).timestamp() for i in range(days + 1)]
-    with sqlite3.connect(f"file:{db_path}?mode=ro", uri=True) as db:
+    # `with connection` only ends the transaction; closing() releases the connection.
+    with closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)) as db:
         rows = db.execute(
             'SELECT start, "end", height_in FROM segments WHERE "end" > ? AND start < ?',
             (bounds[0], bounds[-1]),
