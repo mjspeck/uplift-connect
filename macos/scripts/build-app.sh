@@ -15,6 +15,11 @@ min_macos=${min_macos%.}
 [[ -n $min_macos ]] || { echo "could not read macOS platform from Package.swift" >&2; exit 1; }
 [[ $min_macos == *.* ]] || min_macos+=".0"
 
+# The app and the Python package share one version: [project].version in pyproject.toml
+# (a basic or literal TOML string, so either quote style).
+version=$(awk -F"[\"']" '/^\[/ { in_project = ($0 == "[project]") } in_project && /^version *=/ { print $2; exit }' ../pyproject.toml)
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "could not read an X.Y.Z version from pyproject.toml" >&2; exit 1; }
+
 swift build -c release --product "$product"
 bin_dir=$(swift build -c release --show-bin-path)
 
@@ -42,9 +47,9 @@ cat > "$app/Contents/Info.plist" <<EOF
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.1.0</string>
+	<string>$version</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>$version</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>$min_macos</string>
 	<key>LSUIElement</key>
