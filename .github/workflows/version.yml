@@ -1,0 +1,85 @@
+name: Version
+
+# [project].version in pyproject.toml is the one version the Python package and the
+# macOS app share. Each pull request bumps it as its Conventional Commits require:
+#
+#   breaking change (`type!:` or a `BREAKING CHANGE:` footer)  -> major
+#   feat                                                       -> minor
+#   fix                                                        -> patch
+#   anything else (docs, style, refactor, perf, test, build, ci, chore, revert) -> none
+#
+# The highest bump any commit calls for wins, and the version must be exactly that bump
+# of main's version. Merging a bump to main tags vX.Y.Z and publishes a release
+# (release.yml).
+
+on:
+  pull_request:
+
+concurrency:
+  group: version-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  bumped:
+    name: Version matches commits
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history and tags, to read the PR's commits and see which versions are tagged.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the version against the commits
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          fail() { echo "::error file=pyproject.toml::$1"; exit 1; }
+          names=(none patch minor major)
+
+          # Rank each commit: 3 breaking, 2 feat, 1 fix, 0 anything else.
+          level=0
+          echo "Commits:"
+          while IFS= read -r -d $'\x1e' message; do
+            message=${message#$'\n'}
+            subject=${message%%$'\n'*}
+            if [[ "$subject" =~ ^[a-z]+(\([^()]+\))?!: ]] || grep -qE '^BREAKING[ -]CHANGE: ' <<<"$message"; then
+              rank=3
+            elif [[ "$subject" =~ ^feat(\([^()]+\))?: ]]; then
+              rank=2
+            elif [[ "$subject" =~ ^fix(\([^()]+\))?: ]]; then
+              rank=1
+            else
+              rank=0
+            fi
+            echo "  ${names[$rank]}: $subject"
+            if (( rank > level )); then level=$rank; fi
+          done < <(git log --no-merges --format='%B%x1e' "$BASE_SHA..$HEAD_SHA")
+
+          version_at() {
+            git show "$1:pyproject.toml" | python3 -c 'import sys, tomllib; print(tomllib.load(sys.stdin.buffer)["project"]["version"])'
+          }
+          base=$(version_at "$BASE_SHA")
+          head=$(version_at "$HEAD_SHA")
+          [[ "$base" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || fail "main's version '$base' is not X.Y.Z."
+          major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]} patch=${BASH_REMATCH[3]}
+          case $level in
+            3) expected="$((major + 1)).0.0" ;;
+            2) expected="$major.$((minor + 1)).0" ;;
+            1) expected="$major.$minor.$((patch + 1))" ;;
+            0) expected=$base ;;
+          esac
+          bump=${names[$level]}
+          echo "Required bump: $bump ($base -> $expected); pyproject.toml has $head"
+
+          if [ "$level" -eq 0 ]; then
+            [ "$head" = "$base" ] || fail "No feat, fix, or breaking commits, so the version stays $base (found $head). Revert the bump, or retype the commit that should release."
+          else
+            [ "$head" = "$expected" ] || fail "These commits call for a $bump bump: $base -> $expected (found $head). Run \`uv version $expected\` and commit pyproject.toml and uv.lock."
+            ! git rev-parse -q --verify "refs/tags/v$expected" > /dev/null || fail "v$expected is already released."
+          fi
+          echo "Version OK: $head"
