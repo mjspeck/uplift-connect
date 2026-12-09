@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+reviews:
+  # Request changes on actionable findings and approve once they are resolved, so an
+  # approval means the latest commit was reviewed clean.
+  auto_approvals:
+    enabled: true
+    # Approval comes from a clean review, never from the author's `@coderabbitai approve`.
+    allow_author_approval: false
