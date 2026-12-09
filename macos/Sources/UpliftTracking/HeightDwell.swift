@@ -1,39 +1,59 @@
 import Foundation
 
-/// How long the desk has stayed at its current height.
+/// How long the desk has stayed at its current height during the current stretch at the desk.
 ///
-/// The app saves this whenever it changes and passes the saved value back after a relaunch,
-/// so the time survives restarts. It records every height the desk reports, whether or not
-/// anyone is at the Mac, which the presence-filtered usage log cannot do.
+/// A stretch ends when the desk moves, or when the user comes back from a break of at least
+/// `breakLength` (screen locked, Mac asleep, idle, or the app quit). The app saves this
+/// whenever it changes and starts each launch from the saved value, so presence events and
+/// quitting always update the full record, and a break is judged at the actual return.
 public struct HeightDwell: Codable, Equatable, Sendable {
     /// Heights are reported in tenths of an inch; closer than this counts as the same height.
     static let tolerance = 0.05
+    /// Coming back after at least this long away starts a new stretch.
+    public static let breakLength: TimeInterval = 15 * 60
 
     /// The desk the height came from (its Bluetooth identifier), so another desk's clock is
     /// never carried over.
     public private(set) var deskID: String?
     public private(set) var heightIn: Double?
-    /// When the desk arrived at `heightIn`.
+    /// When the current stretch at `heightIn` began.
     public private(set) var since: Date?
+    /// When the user's current absence began; nil while they're at the Mac.
+    public private(set) var awaySince: Date?
 
     public init() {}
 
+    /// Records whether the user is at the Mac. Leaving marks when the absence began (the
+    /// earliest report wins); coming back after at least `breakLength` restarts the clock at
+    /// `time`.
+    public mutating func setPresent(_ present: Bool, at time: Date) {
+        if !present {
+            if awaySince == nil { awaySince = time }
+            return
+        }
+        if let awaySince, since != nil, time.timeIntervalSince(awaySince) >= Self.breakLength {
+            since = time
+        }
+        awaySince = nil
+    }
+
     /// Records a height reported by `deskID`. A different height or a different desk restarts
-    /// the clock at `now`; repeats from the same desk change nothing, including across
-    /// reconnects. The first height recorded resumes `saved` when it came from the same desk
-    /// at the same height and didn't start in the future, so a relaunch keeps the time.
-    public mutating func observe(heightIn newHeight: Double, deskID newDesk: String?, at now: Date, resuming saved: HeightDwell? = nil) {
+    /// the clock at `now`; repeats from the same desk change nothing, including the first
+    /// report after a relaunch and reconnects. The absence, if any, is kept either way.
+    public mutating func observe(heightIn newHeight: Double, deskID newDesk: String?, at now: Date) {
         if let heightIn, newDesk == deskID, Self.same(heightIn, newHeight) { return }
-        let isFirst = heightIn == nil
         heightIn = newHeight
         deskID = newDesk
-        if isFirst, let saved, saved.deskID == newDesk, let savedHeight = saved.heightIn, let savedSince = saved.since,
-            Self.same(savedHeight, newHeight), savedSince <= now
-        {
-            since = savedSince
-        } else {
-            since = now
-        }
+        since = now
+    }
+
+    /// The saved clock as of `now`: a start or absence later than `now` (the system clock
+    /// moved backwards between runs) is moved to `now`, so the clock counts up again.
+    public func clamped(to now: Date) -> HeightDwell {
+        var copy = self
+        if let since, since > now { copy.since = now }
+        if let awaySince, awaySince > now { copy.awaySince = now }
+        return copy
     }
 
     /// Time at the current height, or nil before any height is recorded.

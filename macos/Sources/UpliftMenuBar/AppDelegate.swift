@@ -18,9 +18,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Result of the last Open at Login change, shown in the status line until the menu has shown it.
     private var loginItemMessage: String?
     private var shownLoginItemMessage: String?
-    private var dwell = HeightDwell()
-    /// The time at height saved by the previous run, resumed when the desk is still there.
-    private var savedDwell = AppDelegate.loadDwell()
+    /// The time at height. Each launch starts from the clock the previous run saved, so
+    /// presence events and quitting update it in full before the first height arrives.
+    private var dwell = AppDelegate.loadDwell()?.clamped(to: .now) ?? HeightDwell()
     private var clockTimer: Timer?
 
     private static let showTimeAtHeightKey = "showTimeAtHeight"
@@ -45,7 +45,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.tracker.setHeight(self.controller.liveHeight?.inches)
         }
         presence.onChange = { [weak self] isPresent, time in
-            self?.tracker.setPresent(isPresent, at: time)
+            guard let self else { return }
+            self.tracker.setPresent(isPresent, at: time)
+            self.updateDwell { $0.setPresent(isPresent, at: time) }
+            self.refresh()
         }
         presence.start()
         controller.start()
@@ -60,6 +63,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // Quitting starts an absence: if the next launch comes after a break, the clock restarts.
+        updateDwell { $0.setPresent(false, at: .now) }
         tracker.finish()
         controller.shutdown()
     }
@@ -186,13 +191,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Restarts the time at height when the desk reports a new height (or a different desk
-    /// connects), and saves it, so a relaunch resumes it if the same desk is still at that
-    /// height. Every reported height counts, whether or not anyone is at the Mac.
+    /// connects). Every reported height counts, whether or not anyone is at the Mac.
     private func observeHeight() {
         guard let height = controller.liveHeight?.inches else { return }
+        updateDwell { $0.observe(heightIn: height, deskID: controller.deskID, at: .now) }
+    }
+
+    /// Applies `change` to the time at height and saves the result, so a relaunch can resume it.
+    private func updateDwell(_ change: (inout HeightDwell) -> Void) {
         let before = dwell
-        dwell.observe(heightIn: height, deskID: controller.deskID, at: .now, resuming: savedDwell)
-        savedDwell = nil
+        change(&dwell)
         if dwell != before, let data = try? JSONEncoder().encode(dwell) {
             UserDefaults.standard.set(data, forKey: Self.dwellKey)
         }

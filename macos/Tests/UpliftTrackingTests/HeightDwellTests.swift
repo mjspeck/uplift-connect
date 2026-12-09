@@ -13,6 +13,11 @@ private func dwell(at height: Double, desk: String = deskA, since: TimeInterval)
     return dwell
 }
 
+/// What the next launch starts from: the clock as the app saves it.
+private func relaunched(_ dwell: HeightDwell) throws -> HeightDwell {
+    try JSONDecoder().decode(HeightDwell.self, from: JSONEncoder().encode(dwell))
+}
+
 @Suite struct HeightDwellTests {
     @Test func newHeightsRestartTheClockAndRepeatsDoNot() {
         var dwell = HeightDwell()
@@ -37,41 +42,91 @@ private func dwell(at height: Double, desk: String = deskA, since: TimeInterval)
         #expect(dwell.since == t(500))
     }
 
-    @Test func resumesASavedClockOnlyForTheSameDeskAndHeight() {
-        let saved = dwell(at: 27.5, since: 100)
-
-        var same = HeightDwell()
-        same.observe(heightIn: 27.5, deskID: deskA, at: t(5000), resuming: saved)
-        #expect(same.since == t(100))
-
-        var moved = HeightDwell()
-        moved.observe(heightIn: 41.4, deskID: deskA, at: t(5000), resuming: saved)
-        #expect(moved.since == t(5000))
-
-        var otherDesk = HeightDwell()
-        otherDesk.observe(heightIn: 27.5, deskID: deskB, at: t(5000), resuming: saved)
-        #expect(otherDesk.since == t(5000))
-
-        // Only the first height resumes; later changes always restart.
-        same.observe(heightIn: 41.4, deskID: deskA, at: t(6000), resuming: saved)
-        same.observe(heightIn: 27.5, deskID: deskA, at: t(7000), resuming: saved)
-        #expect(same.since == t(7000))
+    @Test func aBreakOfFifteenMinutesRestartsTheClockOnReturn() {
+        var dwell = dwell(at: 41.4, since: 0)
+        dwell.setPresent(false, at: t(1000))
+        dwell.setPresent(false, at: t(1200))  // later reports don't move the start of the absence
+        dwell.setPresent(true, at: t(1000 + 15 * 60))
+        #expect(dwell.since == t(1000 + 15 * 60))
+        #expect(dwell.awaySince == nil)
     }
 
-    @Test func ignoresAnEmptyOrFutureSavedClock() {
-        var empty = HeightDwell()
-        empty.observe(heightIn: 30, deskID: deskA, at: t(500), resuming: HeightDwell())
-        #expect(empty.since == t(500))
+    @Test func aShorterAbsenceKeepsTheClock() {
+        var dwell = dwell(at: 41.4, since: 0)
+        dwell.setPresent(false, at: t(1000))
+        dwell.setPresent(true, at: t(1000 + 15 * 60 - 1))
+        #expect(dwell.since == t(0))
 
-        var future = HeightDwell()
-        future.observe(heightIn: 30, deskID: deskA, at: t(500), resuming: dwell(at: 30, since: 900))
-        #expect(future.since == t(500))
+        var unknown = HeightDwell()  // no height yet: nothing to restart
+        unknown.setPresent(false, at: t(0))
+        unknown.setPresent(true, at: t(3600))
+        #expect(unknown.since == nil && unknown.awaySince == nil)
     }
 
-    @Test func survivesEncoding() throws {
-        let saved = dwell(at: 41.4, since: 100)
-        let decoded = try JSONDecoder().decode(HeightDwell.self, from: JSONEncoder().encode(saved))
-        #expect(decoded == saved)
+    @Test func aQuickRelaunchKeepsTheClockEvenIfTheHeightArrivesLate() throws {
+        var dwell = dwell(at: 27.5, since: 0)
+        dwell.setPresent(false, at: t(1000))  // quit
+        dwell = try relaunched(dwell)
+        dwell.setPresent(true, at: t(1060))  // back at the Mac a minute later
+        dwell.observe(heightIn: 27.5, deskID: deskA, at: t(2000))  // Bluetooth is slow
+        #expect(dwell.since == t(0))
+    }
+
+    @Test func aRelaunchAfterABreakRestartsAtTheReturnNotTheFirstHeight() throws {
+        var dwell = dwell(at: 27.5, since: 0)
+        dwell.setPresent(false, at: t(1000))  // quit
+        dwell = try relaunched(dwell)
+        dwell.setPresent(true, at: t(1000 + 20 * 60))
+        dwell.observe(heightIn: 27.5, deskID: deskA, at: t(1000 + 25 * 60))
+        #expect(dwell.since == t(1000 + 20 * 60))
+    }
+
+    @Test func quittingBeforeAHeightArrivesKeepsTheSavedClock() throws {
+        var dwell = dwell(at: 27.5, since: 0)
+        dwell.setPresent(false, at: t(1000))  // quit
+        dwell = try relaunched(dwell)
+        dwell.setPresent(true, at: t(1060))
+        dwell.setPresent(false, at: t(1100))  // quit again before Bluetooth reports
+        dwell = try relaunched(dwell)
+        #expect(dwell.heightIn == 27.5 && dwell.deskID == deskA && dwell.since == t(0))
+        dwell.setPresent(true, at: t(1160))
+        dwell.observe(heightIn: 27.5, deskID: deskA, at: t(1170))
+        #expect(dwell.since == t(0))
+    }
+
+    @Test func anAbsenceSurvivesARelaunchAndAHeightChangeWhileAway() throws {
+        var dwell = dwell(at: 27.5, since: 0)
+        dwell.setPresent(false, at: t(1000))  // quit
+        dwell = try relaunched(dwell)
+        dwell.setPresent(false, at: t(1600))  // relaunched while locked
+        dwell.observe(heightIn: 41.4, deskID: deskA, at: t(1601))
+        #expect(dwell.awaySince == t(1000))
+        dwell.setPresent(true, at: t(2000))  // 1000 s after the absence began
+        #expect(dwell.since == t(2000))
+    }
+
+    @Test func aRelaunchOnAnotherDeskOrHeightRestarts() throws {
+        let saved = try relaunched(dwell(at: 27.5, since: 0))
+        var otherDesk = saved
+        otherDesk.observe(heightIn: 27.5, deskID: deskB, at: t(500))
+        #expect(otherDesk.since == t(500))
+        var moved = saved
+        moved.observe(heightIn: 41.4, deskID: deskA, at: t(500))
+        #expect(moved.since == t(500))
+    }
+
+    @Test func aSavedClockFromTheFutureStartsCountingAgain() throws {
+        // The system clock moved back between runs: the saved times are later than now.
+        var future = dwell(at: 27.5, since: 5000)
+        future.setPresent(false, at: t(6000))
+        var restored = try relaunched(future).clamped(to: t(1000))
+        #expect(restored.since == t(1000) && restored.awaySince == t(1000))
+        restored.setPresent(true, at: t(1010))
+        restored.observe(heightIn: 27.5, deskID: deskA, at: t(1020))
+        #expect(restored.duration(at: t(1300)) == 300)
+
+        let valid = dwell(at: 27.5, since: 100)
+        #expect(valid.clamped(to: t(1000)) == valid)
     }
 
     static let durations: [(seconds: TimeInterval, expected: String)] = [
