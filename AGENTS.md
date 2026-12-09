@@ -29,6 +29,6 @@ The README's "Bluetooth protocol" section is the reference for frames, opcodes, 
 ## Pull requests
 
 - `main` is protected: changes land through a pull request, and merging needs `CI result`, `CodeQL result`, `Version matches commits`, `Conventional Commits`, `Secrets (gitleaks)`, and `Dependency review` to pass. Use a `type/description` branch name and merge with a merge commit.
-- CI and CodeQL skip work a PR doesn't touch (Python, Swift, workflows). If you add a job to `ci.yml` or a language to `codeql.yml`, add it to the matching `result` job's `needs` and to the path filter, or it can fail without blocking the merge.
+- CI and CodeQL skip work a PR doesn't touch (Python, Swift, workflows). A new job in `ci.yml` goes in the `result` job's `needs` and, if it is path-specific, in the `changes` filter; otherwise it can fail without blocking the merge. A new CodeQL language goes in `codeql.yml`'s `all` list and its language selection, not in `needs`: languages are entries of the `analyze` matrix, which `result` already needs.
 - Before merging, read every CodeRabbit comment. Fix the valid ones and reply to each with the fix or the reason it doesn't apply. Merge only when the checks on the final commit pass and CodeRabbit has approved it; `.coderabbit.yaml` has it approve once its findings are resolved.
 - Fix a failing check instead of skipping it. Don't weaken lint rules, the coverage floor, or a test to get a check to pass unless the human asks.
