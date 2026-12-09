@@ -58,16 +58,17 @@ Click **Allow** when macOS asks for Bluetooth access, then turn on **Open at Log
 
 ## Menu-bar app
 
-The status item shows the desk height (e.g. `41.4″`). Its menu has:
+The status item shows the desk height (e.g. `41.4″`), and optionally how long the desk has been at that height (`41.4″ · 1h 05m`). Its menu has:
 
-| Item                                        | What it does                                                                   |
-| ------------------------------------------- | ------------------------------------------------------------------------------ |
-| Height · connection status                  | Live height and Bluetooth state                                                |
-| **Today: Sitting 3h 12m · Standing 1h 05m** | Click to open the history chart                                                |
-| Preset 1–4                                  | Same as the keypad's memory buttons (shortcuts `1`–`4` while the menu is open) |
-| Nudge Up / Nudge Down                       | One ~1.3″ step (`k` / `j`)                                                     |
-| Stop                                        | Halt any movement (`.`)                                                        |
-| Open at Login                               | Start the app when you log in, so tracking never misses a day                  |
+| Item                                        | What it does                                                                                                   |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Height · connection status                  | Live height and Bluetooth state                                                                                |
+| **Today: Sitting 3h 12m · Standing 1h 05m** | Click to open the history chart                                                                                |
+| Preset 1–4                                  | Same as the keypad's memory buttons (shortcuts `1`–`4` while the menu is open)                                 |
+| Nudge Up / Nudge Down                       | One ~1.3″ step (`k` / `j`)                                                                                     |
+| Stop                                        | Halt any movement (`.`)                                                                                        |
+| Show Time at Height                         | Add the time since the desk last moved to the menu bar. It survives relaunches; only moving the desk resets it |
+| Open at Login                               | Start the app when you log in, so tracking never misses a day                                                  |
 
 The **history window** charts sitting vs standing hours per day for the last 7, 30, or 90 days, a year, or any custom date range, with totals, standing share, and average standing time per tracked day. Ranges longer than about three months are shown per week.
 
