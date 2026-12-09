@@ -8,6 +8,7 @@ and ``F2`` for notifications; ``checksum = (opcode + len + sum(payload)) & 0xFF`
 
 from dataclasses import dataclass
 from enum import IntEnum
+from typing import Literal
 
 SERVICE_UUID = "0000fe60-0000-1000-8000-00805f9b34fb"
 COMMAND_CHAR_UUID = "0000fe61-0000-1000-8000-00805f9b34fb"
@@ -99,7 +100,7 @@ class NotificationParser:
         return notifications
 
     @staticmethod
-    def _try_frame(buf: bytearray, header_len: int) -> tuple[Notification, int] | bool | None:
+    def _try_frame(buf: bytearray, header_len: int) -> tuple[Notification, int] | Literal[False] | None:
         """Return ``(notification, size)``, ``False`` if invalid, ``None`` if more bytes are needed."""
         if len(buf) < header_len + 2:
             return None

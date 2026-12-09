@@ -7,7 +7,7 @@ only for the duration of an operation.
 import asyncio
 import os
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Literal
@@ -123,7 +123,7 @@ class Desk:
 
     @classmethod
     @asynccontextmanager
-    async def connect(cls, address: str | None = None, timeout: float = 10.0) -> AsyncIterator["Desk"]:
+    async def connect(cls, address: str | None = None, timeout: float = 10.0) -> AsyncGenerator["Desk"]:
         """Find, connect, and read the current height.
 
         ``address`` defaults to ``$UPLIFT_DESK_ADDRESS``, else the first desk found.

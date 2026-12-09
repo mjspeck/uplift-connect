@@ -25,7 +25,7 @@ server = MCPServer(
 
 # Calls run one at a time so two moves never fight over the desk.
 _lock = asyncio.Lock()
-_MOVES = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False)
+_MOVES = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 
 
 async def _with_desk(action: Callable[[Desk], Awaitable[float]]) -> dict[str, float]:
@@ -37,7 +37,7 @@ async def _current(desk: Desk) -> float:
     return desk.height
 
 
-@server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+@server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
 async def get_desk_height() -> dict[str, float]:
     """Read the desk's current height in inches."""
     return await _with_desk(_current)
@@ -57,13 +57,13 @@ async def move_desk_to_height(
     return await _with_desk(lambda desk: desk.move_to_height(height_in))
 
 
-@server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False))
+@server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False))
 async def nudge_desk(direction: Direction) -> dict[str, float]:
     """Move the desk one step (about 1.3 inches) up or down and return the final height in inches."""
     return await _with_desk(lambda desk: desk.nudge(direction))
 
 
-@server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+@server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
 def get_desk_usage(
     days: Annotated[int, Field(ge=1, le=366)] = 7,
     standing_threshold_in: Annotated[float, Field(ge=HEIGHT_RANGE[0], le=HEIGHT_RANGE[1])] = STANDING_THRESHOLD,
@@ -86,8 +86,8 @@ def get_desk_usage(
     return {
         "standing_threshold_in": standing_threshold_in,
         "days": per_day,
-        "total_sitting_min": round(sum(d["sitting_min"] for d in per_day), 1),
-        "total_standing_min": round(sum(d["standing_min"] for d in per_day), 1),
+        "total_sitting_min": round(sum(day.sitting.total_seconds() for day in usage) / 60, 1),
+        "total_standing_min": round(sum(day.standing.total_seconds() for day in usage) / 60, 1),
     }
 
 
