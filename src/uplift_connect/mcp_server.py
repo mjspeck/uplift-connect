@@ -1,4 +1,7 @@
-"""MCP server (stdio) exposing the desk to agents. Run with ``uplift-mcp``."""
+"""MCP server (stdio) exposing the desk to agents.
+
+Run with ``uplift-mcp``.
+"""
 
 import asyncio
 from collections.abc import Awaitable, Callable
@@ -65,9 +68,12 @@ def get_desk_usage(
     days: Annotated[int, Field(ge=1, le=366)] = 7,
     standing_threshold_in: Annotated[float, Field(ge=HEIGHT_RANGE[0], le=HEIGHT_RANGE[1])] = STANDING_THRESHOLD,
 ) -> dict:
-    """Minutes spent sitting and standing per local calendar day, ending today, from the height log the
-    menu-bar app records. Only time the user was at the Mac (unlocked, recently active) counts; the desk
-    counts as standing at or above `standing_threshold_in` inches."""
+    """Minutes spent sitting and standing per local calendar day, ending today, from the height log the menu-bar app
+    records.
+
+    Only time the user was at the Mac (unlocked, recently active) counts; the desk counts as standing at or above
+    `standing_threshold_in` inches.
+    """
     usage = daily_usage(days, standing_threshold_in)
     per_day = [
         {

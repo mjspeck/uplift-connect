@@ -1,7 +1,7 @@
 """Async control of an Uplift desk through its BLE adapter.
 
-Heights are in inches (the desk's display unit). The adapter stops advertising while a
-client is connected, so connect only for the duration of an operation.
+Heights are in inches (the desk's display unit). The adapter stops advertising while a client is connected, so connect
+only for the duration of an operation.
 """
 
 import asyncio
@@ -109,7 +109,10 @@ async def _resolve(address: str | None, timeout: float) -> BLEDevice:
 
 
 class Desk:
-    """A connected desk. Obtain one with ``async with Desk.connect() as desk``."""
+    """A connected desk.
+
+    Obtain one with ``async with Desk.connect() as desk``.
+    """
 
     def __init__(self, client: BleakClient) -> None:
         self._client = client

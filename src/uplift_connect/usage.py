@@ -1,8 +1,7 @@
 """Sitting/standing totals from the height log written by the menu-bar app.
 
-The app records ``segments(start, end, height_in)``: spans during which the user was at the
-Mac (unlocked, awake, recent input) and the desk height was known. Classification happens
-here, so the threshold can change without touching the log.
+The app records ``segments(start, end, height_in)``: spans during which the user was at the Mac (unlocked, awake, recent
+input) and the desk height was known. Classification happens here, so the threshold can change without touching the log.
 """
 
 import sqlite3
