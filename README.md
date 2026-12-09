@@ -3,6 +3,7 @@
 [![CI](https://github.com/mjspeck/uplift-connect/actions/workflows/ci.yml/badge.svg)](https://github.com/mjspeck/uplift-connect/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/mjspeck/uplift-connect/actions/workflows/codeql.yml/badge.svg)](https://github.com/mjspeck/uplift-connect/actions/workflows/codeql.yml)
 [![Security](https://github.com/mjspeck/uplift-connect/actions/workflows/security.yml/badge.svg)](https://github.com/mjspeck/uplift-connect/actions/workflows/security.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Python 3.13](https://img.shields.io/badge/python-3.13-3776AB?logo=python&logoColor=white)
 ![Swift 6](https://img.shields.io/badge/swift-6-F05138?logo=swift&logoColor=white)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-000000?logo=apple&logoColor=white)
@@ -147,7 +148,7 @@ uv run pre-commit run --all-files      # every check CI's lint job runs
 cd macos && swift test                 # Swift tests
 ```
 
-Commits and pull request titles follow [Conventional Commits](https://www.conventionalcommits.org/). See [SECURITY.md](SECURITY.md) to report a vulnerability.
+Commits and pull request titles follow [Conventional Commits](https://www.conventionalcommits.org/). Changes reach `main` through pull requests, and merging requires the CI, Conventional Commits, security, CodeQL, and dependency review checks to pass. See [SECURITY.md](SECURITY.md) to report a vulnerability.
 
 | Path | Contents |
 |---|---|
@@ -172,3 +173,7 @@ Commands are written to characteristic `FE61`; notifications arrive on `FE62`. F
 While anything is connected the adapter stops advertising; other programs on the same Mac reach it through the existing connection.
 
 </details>
+
+## License
+
+[MIT](LICENSE)
