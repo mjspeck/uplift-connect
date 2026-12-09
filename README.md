@@ -14,6 +14,9 @@
 
 Control your **Uplift standing desk from your Mac** over its Bluetooth adapter, and **see how much of your day you spend sitting and standing**.
 
+> [!IMPORTANT]
+> **Unofficial.** uplift-connect is an independent project. It is not made, endorsed, or supported by UPLIFT Desk, and its author is not affiliated with UPLIFT Desk in any way. The Bluetooth protocol it uses was worked out by observing the desk, not from official documentation, so a firmware update could break it. For help with your desk, contact UPLIFT Desk; for help with this project, [open an issue](https://github.com/mjspeck/uplift-connect/issues).
+
 - **Menu-bar app**: current height at a glance, one-click presets, and a chart of your sitting/standing history.
 - **`uplift` CLI**: move the desk, read its height, and browse your history in an interactive terminal chart.
 - **MCP server**: let an AI agent read the height, move the desk, and answer "how much did I stand this week?"
@@ -177,3 +180,5 @@ While anything is connected the adapter stops advertising; other programs on the
 ## License
 
 [MIT](LICENSE)
+
+UPLIFT and UPLIFT Desk are trademarks of their respective owner. They are used here only to identify the desks this project works with, and their use does not imply any affiliation with or endorsement by the trademark owner.
