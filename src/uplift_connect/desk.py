@@ -144,7 +144,8 @@ class Desk:
     @property
     def height(self) -> float:
         """Last reported height in inches."""
-        assert self._height is not None  # set by connect()
+        if self._height is None:
+            raise DeskError("height not known yet; obtain the desk with Desk.connect()")
         return self._height
 
     async def heights(self) -> AsyncIterator[float]:
