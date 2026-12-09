@@ -5,7 +5,7 @@ uplift-connect controls an Uplift standing desk over Bluetooth LE and tracks sit
 | Path                  | What                                                                                                                            | Stack                                           |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
 | `src/uplift_connect/` | Python package: `protocol.py` (wire format), `desk.py` (API), `usage.py` (reports), `cli.py`, `history_tui.py`, `mcp_server.py` | Python 3.13+, uv, bleak, Textual, MCP           |
-| `macos/`              | Menu-bar app: `UpliftProtocol`, `UpliftTracking` (SQLite height log), `UpliftMenuBar`                                           | Swift 6, SwiftPM, AppKit/SwiftUI, CoreBluetooth |
+| `macos/`              | Menu-bar app: `UpliftProtocol`, `UpliftTracking` (SQLite height log), `UpliftHistory` (history window), `UpliftMenuBar`         | Swift 6, SwiftPM, AppKit/SwiftUI, CoreBluetooth |
 | `tests/`              | Python tests                                                                                                                    | pytest                                          |
 
 The README's "Bluetooth protocol" section is the reference for frames, opcodes, and units. Python and Swift each implement it; change both together.

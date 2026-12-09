@@ -1,6 +1,7 @@
 import AppKit
 import ServiceManagement
 import SwiftUI
+import UpliftHistory
 import UpliftProtocol
 import UpliftTracking
 

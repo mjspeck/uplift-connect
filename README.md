@@ -173,7 +173,7 @@ Between releases, a checkout reports the last release plus the commits since, e.
 | Path                  | Contents                                                                                                                        |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `src/uplift_connect/` | Python package: `protocol.py` (wire format), `desk.py` (API), `usage.py` (reports), `cli.py`, `history_tui.py`, `mcp_server.py` |
-| `macos/`              | SwiftPM package: `UpliftProtocol`, `UpliftTracking` (SQLite log), `UpliftMenuBar` (the app)                                     |
+| `macos/`              | SwiftPM package: `UpliftProtocol`, `UpliftTracking` (SQLite log), `UpliftHistory` (history window), `UpliftMenuBar` (the app)   |
 
 <details>
 <summary>Bluetooth protocol</summary>
