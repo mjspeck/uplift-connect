@@ -4,6 +4,7 @@
 [![CodeQL](https://github.com/mjspeck/uplift-connect/actions/workflows/codeql.yml/badge.svg)](https://github.com/mjspeck/uplift-connect/actions/workflows/codeql.yml)
 [![Security](https://github.com/mjspeck/uplift-connect/actions/workflows/security.yml/badge.svg)](https://github.com/mjspeck/uplift-connect/actions/workflows/security.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/mjspeck/uplift-connect)](https://github.com/mjspeck/uplift-connect/releases)
 ![Python 3.13](https://img.shields.io/badge/python-3.13-3776AB?logo=python&logoColor=white)
 ![Swift 6](https://img.shields.io/badge/swift-6-F05138?logo=swift&logoColor=white)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-000000?logo=apple&logoColor=white)
@@ -151,7 +152,20 @@ uv run pre-commit run --all-files      # every check CI's lint job runs
 cd macos && swift test                 # Swift tests
 ```
 
-Commits and pull request titles follow [Conventional Commits](https://www.conventionalcommits.org/). Changes reach `main` through pull requests, and merging requires the CI, Conventional Commits, security, CodeQL, and dependency review checks to pass. See [SECURITY.md](SECURITY.md) to report a vulnerability.
+Commits and pull request titles follow [Conventional Commits](https://www.conventionalcommits.org/). Changes reach `main` through pull requests, and merging requires the CI, Conventional Commits, version, security, CodeQL, and dependency review checks to pass. See [SECURITY.md](SECURITY.md) to report a vulnerability.
+
+### Versions and releases
+
+The Python package and the macOS app share one [semantic version](https://semver.org/): `version` in `pyproject.toml`. Each pull request bumps it as its commits require, and the `Version matches commits` check enforces it:
+
+| Commits in the pull request                                                        | Bump  | Example         |
+| ---------------------------------------------------------------------------------- | ----- | --------------- |
+| A breaking change: `type!:` or a `BREAKING CHANGE:` footer                         | major | `1.4.2 → 2.0.0` |
+| `feat`                                                                             | minor | `1.4.2 → 1.5.0` |
+| `fix`                                                                              | patch | `1.4.2 → 1.4.3` |
+| Only `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert` | none  |                 |
+
+A pull request bumps the version once, by the largest bump any of its commits calls for: two `fix` commits and a `feat` make one minor bump. Set it with `uv version <new version>` (or `uv version --bump major|minor|patch`) and commit `pyproject.toml` and `uv.lock` together. When a bump merges to `main`, it is tagged `vX.Y.Z` and published as a [GitHub release](https://github.com/mjspeck/uplift-connect/releases) with generated notes and the Python wheel and sdist.
 
 | Path                  | Contents                                                                                                                        |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
