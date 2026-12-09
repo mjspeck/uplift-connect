@@ -3,6 +3,7 @@
 [![CI](https://github.com/mjspeck/uplift-connect/actions/workflows/ci.yml/badge.svg)](https://github.com/mjspeck/uplift-connect/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/mjspeck/uplift-connect/actions/workflows/codeql.yml/badge.svg)](https://github.com/mjspeck/uplift-connect/actions/workflows/codeql.yml)
 [![Security](https://github.com/mjspeck/uplift-connect/actions/workflows/security.yml/badge.svg)](https://github.com/mjspeck/uplift-connect/actions/workflows/security.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Python 3.13](https://img.shields.io/badge/python-3.13-3776AB?logo=python&logoColor=white)
 ![Swift 6](https://img.shields.io/badge/swift-6-F05138?logo=swift&logoColor=white)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-000000?logo=apple&logoColor=white)
@@ -12,6 +13,9 @@
 ![Textual TUI](https://img.shields.io/badge/TUI-Textual-0C7A6E)
 
 Control your **Uplift standing desk from your Mac** over its Bluetooth adapter, and **see how much of your day you spend sitting and standing**.
+
+> [!IMPORTANT]
+> **Unofficial.** uplift-connect is an independent project. It is not made, endorsed, or supported by UPLIFT Desk, and its author is not affiliated with UPLIFT Desk in any way. The Bluetooth protocol it uses was worked out by observing the desk, not from official documentation, so a firmware update could break it. For help with your desk, contact UPLIFT Desk; for help with this project, [open an issue](https://github.com/mjspeck/uplift-connect/issues).
 
 - **Menu-bar app**: current height at a glance, one-click presets, and a chart of your sitting/standing history.
 - **`uplift` CLI**: move the desk, read its height, and browse your history in an interactive terminal chart.
@@ -147,7 +151,7 @@ uv run pre-commit run --all-files      # every check CI's lint job runs
 cd macos && swift test                 # Swift tests
 ```
 
-Commits and pull request titles follow [Conventional Commits](https://www.conventionalcommits.org/). See [SECURITY.md](SECURITY.md) to report a vulnerability.
+Commits and pull request titles follow [Conventional Commits](https://www.conventionalcommits.org/). Changes reach `main` through pull requests, and merging requires the CI, Conventional Commits, security, CodeQL, and dependency review checks to pass. See [SECURITY.md](SECURITY.md) to report a vulnerability.
 
 | Path | Contents |
 |---|---|
@@ -172,3 +176,9 @@ Commands are written to characteristic `FE61`; notifications arrive on `FE62`. F
 While anything is connected the adapter stops advertising; other programs on the same Mac reach it through the existing connection.
 
 </details>
+
+## License
+
+[MIT](LICENSE)
+
+UPLIFT and UPLIFT Desk are trademarks of their respective owner. They are used here only to identify the desks this project works with, and their use does not imply any affiliation with or endorsement by the trademark owner.

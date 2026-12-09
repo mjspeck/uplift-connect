@@ -193,3 +193,25 @@ jobs:
           enable-cache: true
       - run: uv sync --locked --only-group lint
       - run: uv run --no-sync actionlint
+
+  # The one CI check branch protection requires. Path-filtered jobs report as skipped,
+  # and a skipped matrix job is named with its unexpanded expression, so requiring the
+  # individual jobs would leave a required check pending forever on unrelated PRs.
+  result:
+    name: CI result
+    if: always()
+    needs: [changes, lint, typecheck, lock, dependencies, python, macos, workflows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every job succeeded or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success | skipped) ;;
+              *) exit 1 ;;
+            esac
+          done
