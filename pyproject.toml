@@ -1,6 +1,7 @@
 [project]
 name = "uplift-connect"
-version = "1.2.0"
+# The version comes from the latest vX.Y.Z git tag; release.yml creates the tags.
+dynamic = ["version"]
 description = "Control Uplift standing desks over Bluetooth LE: Python API, CLI, and MCP server"
 readme = "README.md"
 license = "MIT"
@@ -22,8 +23,23 @@ uplift = "uplift_connect.cli:main"
 uplift-mcp = "uplift_connect.mcp_server:main"
 
 [build-system]
-requires = ["uv_build>=0.13.2,<0.14.0"]
-build-backend = "uv_build"
+# Upper bounds because build requirements aren't locked in uv.lock: a release must build with
+# the backend CI tested.
+requires = ["hatchling>=1.33,<2", "hatch-vcs>=0.5,<0.6"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+source = "vcs"
+# For builds without git history, such as an unpacked sdist.
+fallback-version = "0.0.0"
+
+# Between releases, report "after the last release" (1.2.0.post1.dev3+g1a2b3c4) rather than
+# guessing the next version: the next release's bump depends on commits not written yet.
+[tool.hatch.version.raw-options]
+version_scheme = "no-guess-dev"
+
+[tool.hatch.build.targets.sdist]
+only-include = ["src", "tests", "README.md", "LICENSE"]
 
 [dependency-groups]
 dev = [
@@ -43,6 +59,8 @@ audit = ["pip-audit>=2.10"]
 
 [tool.uv]
 default-groups = ["dev", "lint"]
+# Reinstall the editable package when a commit or tag changes its version.
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
