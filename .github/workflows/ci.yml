@@ -75,10 +75,11 @@ jobs:
           path: ~/.cache/pre-commit
           key: pre-commit-${{ runner.os }}-py${{ steps.python.outputs.version }}-${{ hashFiles('.pre-commit-config.yaml') }}
       # ty and the lock check run as their own jobs; the commit-msg hook is the
-      # Conventional Commits job in commits.yml.
+      # Conventional Commits job in commits.yml. gitleaks only scans staged changes,
+      # so it finds nothing here; security.yml scans the full history instead.
       - run: uv run --no-sync pre-commit run --all-files --show-diff-on-failure
         env:
-          SKIP: ty,uv-lock
+          SKIP: ty,uv-lock,gitleaks
 
   typecheck:
     name: Type check (ty)
@@ -200,7 +201,8 @@ jobs:
   result:
     name: CI result
     if: always()
-    needs: [changes, lint, typecheck, lock, dependencies, python, macos, workflows]
+    needs:
+      [changes, lint, typecheck, lock, dependencies, python, macos, workflows]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
