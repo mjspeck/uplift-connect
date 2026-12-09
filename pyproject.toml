@@ -56,6 +56,8 @@ lint = [
     "zizmor>=1.33",
 ]
 audit = ["pip-audit>=2.10"]
+# README screenshot check (scripts/screenshots/compare.py).
+screenshots = ["pillow>=13.0"]
 
 [tool.uv]
 default-groups = ["dev", "lint"]
@@ -111,4 +113,5 @@ python-version = "3.13"
 include = ["src", "tests"]
 
 [tool.deptry]
-extend_exclude = ["tests", "macos"]
+# scripts/ holds developer tooling (README screenshots) with its own dependency group.
+extend_exclude = ["tests", "macos", "scripts"]
