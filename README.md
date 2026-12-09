@@ -41,6 +41,7 @@ uv run uplift preset 2    # go to keypad preset 2
 Then build and start the menu-bar app so your sitting/standing time gets recorded:
 
 ```sh
+macos/scripts/create-signing-identity.sh   # once: local signing certificate, so macOS remembers Bluetooth access
 macos/scripts/build-app.sh
 open "macos/build/Uplift Connect.app"
 ```
@@ -130,7 +131,7 @@ The log lives in `~/Library/Application Support/uplift-connect/desk.db` (SQLite,
 |---|---|
 | `could not find an Uplift desk` | Make sure the desk has power and is in Bluetooth range. If a phone (e.g. the Uplift app) is connected to the adapter, disconnect it: the adapter stops advertising while another device holds a connection. |
 | The menu bar says Bluetooth access denied | System Settings › Privacy & Security › Bluetooth › enable **Uplift Connect**. |
-| macOS asks for Bluetooth access again after a rebuild | Expected: the app is ad-hoc signed, so each build looks like a new app to macOS. |
+| macOS asks for Bluetooth access again after every rebuild | Run `macos/scripts/create-signing-identity.sh` once and rebuild. Without it the app is signed ad-hoc, and each build looks like a new app to macOS. |
 | The menu-bar icon is missing | macOS may have tucked it into the overflow (`«`) area of the menu bar. |
 | Heights look wrong | The desk must display inches; heights are read in the desk's display unit. |
 

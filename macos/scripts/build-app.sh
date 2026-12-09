@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Builds the menu-bar app and assembles an ad-hoc signed bundle at macos/build/Uplift Connect.app.
+# Builds the menu-bar app and assembles a signed bundle at macos/build/Uplift Connect.app.
+# Signs with the "Uplift Connect Local Signing" identity (see create-signing-identity.sh) when it exists,
+# so macOS keeps the app's Bluetooth permission across rebuilds; otherwise signs ad-hoc.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -54,6 +56,14 @@ cat > "$app/Contents/Info.plist" <<EOF
 EOF
 plutil -lint "$app/Contents/Info.plist" >/dev/null
 
-codesign --force -s - "$app"
+# The self-signed identity isn't trusted, so codesign only finds it by its SHA-1 hash, not its name.
+identity=$(security find-identity -p codesigning | awk '/"Uplift Connect Local Signing"/ {print $2; exit}')
+if [[ -n $identity ]]; then
+    codesign --force -s "$identity" "$app"
+else
+    echo "warning: signing ad-hoc; macOS will ask for Bluetooth access again after every build." >&2
+    echo "         Run scripts/create-signing-identity.sh once to keep the permission across builds." >&2
+    codesign --force -s - "$app"
+fi
 codesign -v "$app"
 echo "Built $(pwd)/$app"
