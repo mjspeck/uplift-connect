@@ -127,13 +127,14 @@ class HistoryApp(App[None]):
         weekly = len(usage) > MAX_DAILY_BARS
         bars = _weekly(usage) if weekly else usage
         labels = [(f"{b.day:%a %d}" if len(bars) <= 14 and not weekly else f"{b.day:%b %d}") for b in bars]
-        positions = list(range(len(bars)))
+        positions = [float(i) for i in range(len(bars))]
         plt.stacked_bar(
             positions,
             [[b.sitting.total_seconds() / 3600 for b in bars], [b.standing.total_seconds() / 3600 for b in bars]],
-            labels=["Sitting", "Standing"],
+            labels=["Sitting", "Standing"],  # ty: ignore[unknown-argument]  # plotext's stubs omit it; runtime accepts it
             # RGB, not color names: Textual remaps ANSI palette colors to its theme (they render grey).
-            color=[SITTING_RGB, STANDING_RGB],
+            # One color per series; plotext's stubs only allow a single color.
+            color=[SITTING_RGB, STANDING_RGB],  # ty: ignore[invalid-argument-type]
             width=0.7,
         )
         step = max(1, -(-len(bars) // MAX_X_LABELS))

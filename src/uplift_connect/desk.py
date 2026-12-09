@@ -1,13 +1,13 @@
 """Async control of an Uplift desk through its BLE adapter.
 
-Heights are in inches (the desk's display unit). The adapter stops advertising while a
-client is connected, so connect only for the duration of an operation.
+Heights are in inches (the desk's display unit). The adapter stops advertising while a client is connected, so connect
+only for the duration of an operation.
 """
 
 import asyncio
 import os
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Literal
@@ -109,7 +109,10 @@ async def _resolve(address: str | None, timeout: float) -> BLEDevice:
 
 
 class Desk:
-    """A connected desk. Obtain one with ``async with Desk.connect() as desk``."""
+    """A connected desk.
+
+    Obtain one with ``async with Desk.connect() as desk``.
+    """
 
     def __init__(self, client: BleakClient) -> None:
         self._client = client
@@ -120,7 +123,7 @@ class Desk:
 
     @classmethod
     @asynccontextmanager
-    async def connect(cls, address: str | None = None, timeout: float = 10.0) -> AsyncIterator["Desk"]:
+    async def connect(cls, address: str | None = None, timeout: float = 10.0) -> AsyncGenerator["Desk"]:
         """Find, connect, and read the current height.
 
         ``address`` defaults to ``$UPLIFT_DESK_ADDRESS``, else the first desk found.
@@ -141,7 +144,8 @@ class Desk:
     @property
     def height(self) -> float:
         """Last reported height in inches."""
-        assert self._height is not None  # set by connect()
+        if self._height is None:
+            raise DeskError("height not known yet; obtain the desk with Desk.connect()")
         return self._height
 
     async def heights(self) -> AsyncIterator[float]:
