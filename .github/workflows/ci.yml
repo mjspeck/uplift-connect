@@ -41,16 +41,22 @@ jobs:
             printf 'python=true\nmacos=true\ndeps=true\nworkflows=true\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          files=$(git diff --name-only "$BASE_SHA...$HEAD_SHA")
+          # NUL-delimited paths are never quoted (by default Git quotes non-ASCII names,
+          # which would break the prefix matches), and --no-renames lists both sides of a
+          # rename. Grepping a file rather than a pipe avoids a pipefail SIGPIPE false negative.
+          changed="$RUNNER_TEMP/changed-files"
+          git diff -z --name-only --no-renames "$BASE_SHA...$HEAD_SHA" > "$changed"
           echo "Changed files:"
-          echo "$files"
-          has() { if grep -Eq "$1" <<<"$files"; then echo true; else echo false; fi; }
+          tr '\0' '\n' < "$changed"
+          has() { if grep -zqE "$1" "$changed"; then echo true; else echo false; fi; }
           deps=$(has '^(pyproject\.toml|uv\.lock)$')
           python=$(has '^(src/|tests/|pyproject\.toml$|uv\.lock$)')
           macos=$(has '^macos/')
-          workflows=$(has '^\.github/')
-          # A workflow change reruns every job so the edited job is exercised.
-          if [ "$workflows" = true ]; then python=true; macos=true; deps=true; fi
+          # A dependency change can update actionlint or zizmor, so it reruns them too.
+          workflows=$(has '^(\.github/|pyproject\.toml$|uv\.lock$)')
+          # Editing this workflow reruns every job, so an edited job is exercised.
+          # Other workflow changes only run the workflow linters below.
+          if [ "$(has '^\.github/workflows/ci\.yml$')" = true ]; then python=true; macos=true; deps=true; fi
           printf 'python=%s\nmacos=%s\ndeps=%s\nworkflows=%s\n' "$python" "$macos" "$deps" "$workflows" | tee -a "$GITHUB_OUTPUT"
 
   lint:
@@ -75,10 +81,11 @@ jobs:
           path: ~/.cache/pre-commit
           key: pre-commit-${{ runner.os }}-py${{ steps.python.outputs.version }}-${{ hashFiles('.pre-commit-config.yaml') }}
       # ty and the lock check run as their own jobs; the commit-msg hook is the
-      # Conventional Commits job in commits.yml.
+      # Conventional Commits job in commits.yml. gitleaks only scans staged changes,
+      # so it finds nothing here; security.yml scans the full history instead.
       - run: uv run --no-sync pre-commit run --all-files --show-diff-on-failure
         env:
-          SKIP: ty,uv-lock
+          SKIP: ty,uv-lock,gitleaks
 
   typecheck:
     name: Type check (ty)
@@ -178,7 +185,7 @@ jobs:
       - run: scripts/build-app.sh
 
   workflows:
-    name: Workflow files (actionlint)
+    name: Workflow files (actionlint, zizmor)
     needs: changes
     if: needs.changes.outputs.workflows == 'true'
     runs-on: ubuntu-latest
@@ -193,6 +200,8 @@ jobs:
           enable-cache: true
       - run: uv sync --locked --only-group lint
       - run: uv run --no-sync actionlint
+      # --offline: audit the files as written; the online audits need a token.
+      - run: uv run --no-sync zizmor --offline --min-severity low .github/workflows
 
   # The one CI check branch protection requires. Path-filtered jobs report as skipped,
   # and a skipped matrix job is named with its unexpanded expression, so requiring the
@@ -200,7 +209,8 @@ jobs:
   result:
     name: CI result
     if: always()
-    needs: [changes, lint, typecheck, lock, dependencies, python, macos, workflows]
+    needs:
+      [changes, lint, typecheck, lock, dependencies, python, macos, workflows]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
