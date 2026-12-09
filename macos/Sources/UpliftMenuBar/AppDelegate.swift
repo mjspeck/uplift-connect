@@ -14,9 +14,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let todayItem = NSMenuItem(title: "", action: #selector(showHistory), keyEquivalent: "")
     private var historyWindow: NSWindow?
     private let openAtLoginItem = NSMenuItem(title: "Open at Login", action: nil, keyEquivalent: "")
+    private let timeAtHeightItem = NSMenuItem(title: "Show Time at Height", action: nil, keyEquivalent: "")
     /// Result of the last Open at Login change, shown in the status line until the menu has shown it.
     private var loginItemMessage: String?
     private var shownLoginItemMessage: String?
+    private var dwell = HeightDwell()
+    /// The time at height saved by the previous run, resumed when the desk is still there.
+    private var savedDwell = AppDelegate.loadDwell()
+    private var clockTimer: Timer?
+
+    private static let showTimeAtHeightKey = "showTimeAtHeight"
+    private var showTimeAtHeight: Bool {
+        get { UserDefaults.standard.bool(forKey: Self.showTimeAtHeightKey) }
+        set { UserDefaults.standard.set(newValue, forKey: Self.showTimeAtHeightKey) }
+    }
+
+    private static let dwellKey = "heightDwell"
+    private static func loadDwell() -> HeightDwell? {
+        UserDefaults.standard.data(forKey: dwellKey).flatMap { try? JSONDecoder().decode(HeightDwell.self, from: $0) }
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -24,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem = item
         controller.onChange = { [weak self] in
             guard let self else { return }
+            self.observeHeight()
             self.refresh()
             self.tracker.setHeight(self.controller.liveHeight?.inches)
         }
@@ -32,6 +49,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         presence.start()
         controller.start()
+        // Keeps the time at height current; refresh() is cheap when the option is off.
+        let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh() }
+        }
+        timer.tolerance = 5
+        RunLoop.main.add(timer, forMode: .common)
+        clockTimer = timer
         refresh()
     }
 
@@ -65,6 +89,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(action("Stop", #selector(stop), key: ".", symbol: "stop.fill"))
         menu.addItem(.separator())
         openAtLoginItem.action = #selector(toggleOpenAtLogin)
+        timeAtHeightItem.action = #selector(toggleTimeAtHeight)
+        menu.addItem(timeAtHeightItem)
         menu.addItem(openAtLoginItem)
         menu.addItem(NSMenuItem(title: "Quit Uplift Connect", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
 
@@ -84,6 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         controller.ensureConnected()
         shownLoginItemMessage = loginItemMessage
         openAtLoginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        timeAtHeightItem.state = showTimeAtHeight ? .on : .off
         todayItem.title = todayTitle()
         refresh()
     }
@@ -153,6 +180,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refresh()
     }
 
+    @objc private func toggleTimeAtHeight() {
+        showTimeAtHeight.toggle()
+        refresh()
+    }
+
+    /// Restarts the time at height when the desk reports a new height (or a different desk
+    /// connects), and saves it, so a relaunch resumes it if the same desk is still at that
+    /// height. Every reported height counts, whether or not anyone is at the Mac.
+    private func observeHeight() {
+        guard let height = controller.liveHeight?.inches else { return }
+        let before = dwell
+        dwell.observe(heightIn: height, deskID: controller.deskID, at: .now, resuming: savedDwell)
+        savedDwell = nil
+        if dwell != before, let data = try? JSONEncoder().encode(dwell) {
+            UserDefaults.standard.set(data, forKey: Self.dwellKey)
+        }
+    }
+
     // MARK: Display
 
     private func refresh() {
@@ -160,7 +205,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let button = statusItem?.button else { return }
         if let height = controller.height {
             button.image = nil
-            button.title = height.displayString
+            button.title = height.displayString + timeAtHeightSuffix()
         } else {
             let image = NSImage(systemSymbolName: "arrow.up.and.down", accessibilityDescription: "Desk height unknown")
             image?.isTemplate = true
@@ -168,5 +213,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             button.title = ""
         }
         button.toolTip = controller.statusLine
+    }
+
+    /// ` · 1h 05m` when the option is on and the time is known.
+    private func timeAtHeightSuffix() -> String {
+        guard showTimeAtHeight, let duration = dwell.duration(at: .now) else { return "" }
+        return " · " + HeightDwell.compactString(duration)
     }
 }

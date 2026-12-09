@@ -41,6 +41,8 @@ final class DeskController: NSObject {
 
     /// The desk height while connected and known; nil otherwise.
     var liveHeight: DeskHeight? { heightIsLive ? height : nil }
+    /// Identifies the connected desk, so per-desk state isn't carried over to another desk.
+    var deskID: String? { peripheral?.identifier.uuidString }
 
     private var central: CBCentralManager!
     private var peripheral: CBPeripheral?
