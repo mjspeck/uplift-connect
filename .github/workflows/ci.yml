@@ -49,8 +49,9 @@ jobs:
           python=$(has '^(src/|tests/|pyproject\.toml$|uv\.lock$)')
           macos=$(has '^macos/')
           workflows=$(has '^\.github/')
-          # A workflow change reruns every job so the edited job is exercised.
-          if [ "$workflows" = true ]; then python=true; macos=true; deps=true; fi
+          # Editing this workflow reruns every job, so an edited job is exercised.
+          # Other workflow changes only run the workflow linters below.
+          if [ "$(has '^\.github/workflows/ci\.yml$')" = true ]; then python=true; macos=true; deps=true; fi
           printf 'python=%s\nmacos=%s\ndeps=%s\nworkflows=%s\n' "$python" "$macos" "$deps" "$workflows" | tee -a "$GITHUB_OUTPUT"
 
   lint:
@@ -179,7 +180,7 @@ jobs:
       - run: scripts/build-app.sh
 
   workflows:
-    name: Workflow files (actionlint)
+    name: Workflow files (actionlint, zizmor)
     needs: changes
     if: needs.changes.outputs.workflows == 'true'
     runs-on: ubuntu-latest
@@ -194,6 +195,8 @@ jobs:
           enable-cache: true
       - run: uv sync --locked --only-group lint
       - run: uv run --no-sync actionlint
+      # --offline: audit the files as written; the online audits need a token.
+      - run: uv run --no-sync zizmor --offline --min-severity low .github/workflows
 
   # The one CI check branch protection requires. Path-filtered jobs report as skipped,
   # and a skipped matrix job is named with its unexpanded expression, so requiring the

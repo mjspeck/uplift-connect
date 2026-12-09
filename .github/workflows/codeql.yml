@@ -16,8 +16,46 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Detect changed languages
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      include: ${{ steps.filter.outputs.include }}
+      any: ${{ steps.filter.outputs.any }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          all='[
+            {"language": "python", "runner": "ubuntu-latest", "build-mode": "none", "paths": "^(src/|tests/|pyproject\\.toml$|uv\\.lock$)"},
+            {"language": "actions", "runner": "ubuntu-latest", "build-mode": "none", "paths": "^\\.github/"},
+            {"language": "swift", "runner": "macos-latest", "build-mode": "manual", "paths": "^macos/"}
+          ]'
+          # Pushes to main, the weekly run, and manual runs analyze every language, so the
+          # default branch always has a complete baseline. Editing this workflow does too.
+          if [ "$EVENT" != "pull_request" ]; then
+            files=$'src/\n.github/\nmacos/'
+          else
+            files=$(git diff --name-only "$BASE_SHA...$HEAD_SHA")
+            if grep -q '^\.github/workflows/codeql\.yml$' <<<"$files"; then files=$'src/\n.github/\nmacos/'; fi
+          fi
+          include=$(jq -c --arg files "$files" \
+            '[.[] | select(.paths as $p | $files | split("\n") | any(test($p))) | del(.paths)]' <<<"$all")
+          echo "Languages to analyze: $include"
+          printf 'include=%s\nany=%s\n' "$include" "$([ "$include" != "[]" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
   analyze:
     name: Analyze (${{ matrix.language }})
+    needs: changes
+    if: needs.changes.outputs.any == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     permissions:
@@ -26,16 +64,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - language: python
-            runner: ubuntu-latest
-            build-mode: none
-          - language: actions
-            runner: ubuntu-latest
-            build-mode: none
-          - language: swift
-            runner: macos-latest
-            build-mode: manual
+        include: ${{ fromJSON(needs.changes.outputs.include) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,3 +84,25 @@ jobs:
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}
+
+  # The one CodeQL check branch protection requires. Languages a pull request doesn't
+  # touch aren't analyzed, and a skipped matrix job reports under its unexpanded name,
+  # so requiring each Analyze job would leave a required check pending forever.
+  result:
+    name: CodeQL result
+    if: always()
+    needs: [changes, analyze]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every job succeeded or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success | skipped) ;;
+              *) exit 1 ;;
+            esac
+          done
