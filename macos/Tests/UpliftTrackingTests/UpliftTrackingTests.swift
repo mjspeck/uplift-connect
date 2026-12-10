@@ -176,6 +176,26 @@ private func t(_ seconds: TimeInterval) -> Date { Date(timeIntervalSince1970: 1_
         #expect(segments == [Segment(start: t(0), end: t(90), heightIn: 30)])
     }
 
+    @Test func forgetOpenSegmentClearsLiveWithoutRewritingEnd() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "uplift-forget-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appending(path: "desk.db")
+        let store = try UsageStore(url: url)
+        try store.apply([.open(start: t(0), heightIn: 30), .extend(end: t(60))])
+        try store.forgetOpenSegment()
+        #expect(try liveRow(at: url) == nil)
+        // End stays at the last extend; a later apply must open a new row, not extend the old one.
+        try store.apply([.extend(end: t(90))])
+        let segments = try store.segments(overlapping: DateInterval(start: t(0), end: t(120)))
+        #expect(segments == [Segment(start: t(0), end: t(60), heightIn: 30)])
+        try store.apply([.open(start: t(100), heightIn: 40), .extend(end: t(110))])
+        let afterOpen = try store.segments(overlapping: DateInterval(start: t(0), end: t(120)))
+        #expect(afterOpen == [
+            Segment(start: t(0), end: t(60), heightIn: 30),
+            Segment(start: t(100), end: t(110), heightIn: 40, isOpen: true),
+        ])
+    }
+
     @Test func writesAndClearsTheLiveRowForCrossProcessReaders() throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: "uplift-live-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }

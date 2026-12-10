@@ -14,6 +14,8 @@ final class UsageTracker {
     private let store: UsageStore?
     private let queue = DispatchQueue(label: "com.mattspeck.uplift-connect.usage-store")
     private var heartbeatTimer: Timer?
+    /// Close/open actions not yet persisted; touched only on `queue`.
+    private var pendingTransition: [SegmentWriter.Action] = []
     /// Why the database couldn't be opened, if it couldn't.
     let openError: String?
 
@@ -50,7 +52,15 @@ final class UsageTracker {
     /// presence and height are both reported again.
     func pause() {
         record(writer.close(at: .now))
-        queue.sync {}
+        queue.sync {
+            guard let store else { return }
+            // Drain the close (and any earlier pending transition) before handing off.
+            self.drainPendingLocked(store: store)
+            // Relinquishing the recorder: even if the close never committed, stop treating a
+            // local open row as live so history cannot extend into the successor's recording.
+            try? store.forgetOpenSegment()
+            pendingTransition = []
+        }
     }
 
     /// Stops the heartbeat, closes the open segment, and waits for all writes; call when quitting.
@@ -65,7 +75,10 @@ final class UsageTracker {
         guard let store else { throw UsageStoreError(description: openError ?? "no database") }
         let now = Date.now
         let today = DateInterval(start: Calendar.current.startOfDay(for: now), end: now)
-        let segments = try queue.sync { try store.segments(overlapping: today) }
+        let segments = try queue.sync {
+            self.drainPendingLocked(store: store)
+            return try store.segments(overlapping: today)
+        }
         return UsageTotals(segments: segments, from: today.start, to: now)
     }
 
@@ -75,7 +88,11 @@ final class UsageTracker {
         let calendar = Calendar.current
         let start = calendar.startOfDay(for: firstDay)
         let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: lastDay)) ?? lastDay
-        let segments = try queue.sync { try store.segments(overlapping: DateInterval(start: start, end: max(start, end))) }
+        let interval = DateInterval(start: start, end: max(start, end))
+        let segments = try queue.sync {
+            self.drainPendingLocked(store: store)
+            return try store.segments(overlapping: interval)
+        }
         return UsageBucket.days(from: start, through: lastDay, segments: segments, now: .now, calendar: calendar)
     }
 
@@ -85,7 +102,11 @@ final class UsageTracker {
         let calendar = Calendar.current
         let start = calendar.startOfDay(for: day)
         let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start
-        let segments = try queue.sync { try store.segments(overlapping: DateInterval(start: start, end: end)) }
+        let interval = DateInterval(start: start, end: end)
+        let segments = try queue.sync {
+            self.drainPendingLocked(store: store)
+            return try store.segments(overlapping: interval)
+        }
         return UsageBucket.hours(of: start, segments: segments, now: .now, calendar: calendar)
     }
 
@@ -95,7 +116,11 @@ final class UsageTracker {
         let calendar = Calendar.current
         let start = calendar.startOfDay(for: firstDay)
         let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: lastDay)) ?? lastDay
-        let segments = try queue.sync { try store.segments(overlapping: DateInterval(start: start, end: max(start, end))) }
+        let interval = DateInterval(start: start, end: max(start, end))
+        let segments = try queue.sync {
+            self.drainPendingLocked(store: store)
+            return try store.segments(overlapping: interval)
+        }
         return TimelineDay.days(from: start, through: lastDay, segments: segments, now: .now, calendar: calendar)
     }
 
@@ -113,33 +138,68 @@ final class UsageTracker {
     }
 
     private func record(_ actions: [SegmentWriter.Action]) {
-        guard !actions.isEmpty, let store else { return }
+        guard let store else { return }
         queue.async {
-            do {
-                try store.apply(actions)
-            } catch {
-                log.error("Usage write failed: \(error, privacy: .public)")
-                // Retry only the close/open actions in one apply so a rotation cannot commit
-                // the close without its replacement open, and an open-only retry never stamps
-                // `.now` onto a prior segment. Two attempts cover ~4s of SQLITE_BUSY.
-                let recovery = actions.filter {
-                    switch $0 {
-                    case .close, .open: true
-                    default: false
-                    }
-                }
-                guard !recovery.isEmpty else { return }
-                for attempt in 1...2 {
-                    do {
-                        try store.apply(recovery)
-                        return
-                    } catch {
-                        log.error(
-                            "Reconciling after a failed write failed (attempt \(attempt)): \(error, privacy: .public)"
-                        )
-                    }
+            // Drain any uncommitted close/open before new writes (including heartbeats).
+            if !self.pendingTransition.isEmpty {
+                if self.applyWithRetries(self.pendingTransition, store: store) {
+                    self.pendingTransition = []
+                } else if actions.allSatisfy({
+                    if case .extend = $0 { return true }
+                    return false
+                }) {
+                    // Do not extend a row the writer has already left.
+                    return
                 }
             }
+
+            guard !actions.isEmpty else { return }
+            let batch: [SegmentWriter.Action]
+            if self.pendingTransition.isEmpty {
+                batch = actions
+            } else {
+                batch = self.pendingTransition + actions.filter {
+                    if case .extend = $0 { return false }
+                    return true
+                }
+            }
+
+            if self.applyWithRetries(batch, store: store) {
+                self.pendingTransition = []
+                return
+            }
+
+            let recovery = batch.filter {
+                switch $0 {
+                case .close, .open: true
+                default: false
+                }
+            }
+            if !recovery.isEmpty {
+                self.pendingTransition = recovery
+            }
         }
+    }
+
+    /// Must run on `queue`. Retries a held close/open until it commits (or attempts are exhausted).
+    private func drainPendingLocked(store: UsageStore) {
+        guard !pendingTransition.isEmpty else { return }
+        if applyWithRetries(pendingTransition, store: store) {
+            pendingTransition = []
+        }
+    }
+
+    /// Three attempts (~6s of SQLITE_BUSY) for a batch on the store queue.
+    private func applyWithRetries(_ actions: [SegmentWriter.Action], store: UsageStore) -> Bool {
+        guard !actions.isEmpty else { return true }
+        for attempt in 1...3 {
+            do {
+                try store.apply(actions)
+                return true
+            } catch {
+                log.error("Usage write failed (attempt \(attempt)): \(error, privacy: .public)")
+            }
+        }
+        return false
     }
 }

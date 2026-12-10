@@ -67,6 +67,12 @@ public final class UsageStore: @unchecked Sendable {
         try execute("DELETE FROM live")
     }
 
+    /// Forgets the open row for local readers without rewriting its end (recorder handoff).
+    public func forgetOpenSegment() throws {
+        openRowID = nil
+        try execute("DELETE FROM live")
+    }
+
     /// Closes the open segment at `end` and clears `live` in one transaction, for recovery after a
     /// rolled-back apply. Leaves `openRowID` unchanged if the transaction fails.
     public func forceCloseOpenSegment(at end: Date) throws {
