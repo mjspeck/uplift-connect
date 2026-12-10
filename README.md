@@ -33,24 +33,43 @@ Control your **Uplift standing desk from your Mac** over its Bluetooth adapter, 
 
 - An Uplift desk with the **Uplift Bluetooth adapter** (it advertises as `BLE Device XXXXXX`; GATT service `FE60`)
 - macOS 14 or later with Bluetooth on
-- [uv](https://docs.astral.sh/uv/) for the Python tools; Xcode (or the Swift 6 toolchain) for the menu-bar app
+- To build from source: [uv](https://docs.astral.sh/uv/) for the Python tools; Xcode (or the Swift 6 toolchain) for the menu-bar app
 
-## Quick start
+## Install
 
 ```sh
-uv tool install git+https://github.com/mjspeck/uplift-connect   # installs `uplift` and `uplift-mcp` into uv's tool bin directory
+curl -fsSL https://raw.githubusercontent.com/mjspeck/uplift-connect/main/install.sh | sh
+```
 
+This installs the latest release: the menu-bar app in `/Applications` (`~/Applications` if you can't write there), and the `uplift` and `uplift-mcp` commands through [uv](https://docs.astral.sh/uv/), which it installs first if you don't have it. Then it starts the app: click **Allow** when macOS asks for Bluetooth access, then turn on **Open at Login** in the app's menu. Run it again to update; release builds are signed ad hoc, so macOS asks for Bluetooth access again after each update.
+
+Options go before `sh`: `… | UPLIFT_VERSION=1.4.0 sh` installs that release, and `… | UPLIFT_NO_CLI=1 sh` installs only the app.
+
+```sh
 uplift scan        # find your desk
 uplift status      # 27.5"
 uplift preset 2    # go to keypad preset 2
 ```
 
-The commands work from any directory. If `uplift` is not found, run `uv tool update-shell`, then open a new terminal. Update with `uv tool upgrade uplift-connect`. Working on a clone? Install it with `uv tool install --editable .` instead, so `uplift` runs your checkout's code.
+Only the commands, without the menu-bar app:
 
-Then clone the repo, and build and install the menu-bar app in `~/Applications` so your sitting/standing time gets recorded:
+```sh
+uv tool install git+https://github.com/mjspeck/uplift-connect   # installs `uplift` and `uplift-mcp` into uv's tool bin directory
+```
+
+The commands work from any directory. If `uplift` is not found, run `uv tool update-shell`, then open a new terminal. Update with `uv tool upgrade uplift-connect`.
+
+## Build from source
 
 ```sh
 git clone git@github.com:mjspeck/uplift-connect.git && cd uplift-connect
+uv sync
+uv tool install --editable .   # so `uplift` runs this checkout's code from any directory
+```
+
+Then build and install the menu-bar app in `~/Applications` so your sitting/standing time gets recorded:
+
+```sh
 macos/scripts/create-signing-identity.sh   # once: local signing certificate, so macOS remembers Bluetooth access
 macos/scripts/app.sh install
 ```
@@ -98,7 +117,8 @@ Global options go before the command, e.g. `uplift --timeout 5 status`. With mor
 Add the server to Claude Code (or any MCP client that runs stdio servers):
 
 ```sh
-claude mcp add uplift-desk -- uplift-mcp
+claude mcp add uplift-desk -- uplift-mcp                                          # installed with install.sh or uv tool install
+claude mcp add uplift-desk -- uv --directory /path/to/uplift-connect run uplift-mcp  # from a source checkout without uv tool install
 ```
 
 | Tool                  | Description                                              |
@@ -146,13 +166,13 @@ The log lives in `~/Library/Application Support/uplift-connect/desk.db` (SQLite,
 
 ## Troubleshooting
 
-| Symptom                                                   | Fix                                                                                                                                                                                                         |
-| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `could not find an Uplift desk`                           | Make sure the desk has power and is in Bluetooth range. If a phone (e.g. the Uplift app) is connected to the adapter, disconnect it: the adapter stops advertising while another device holds a connection. |
-| The menu bar says Bluetooth access denied                 | System Settings › Privacy & Security › Bluetooth › enable **Uplift Connect**.                                                                                                                               |
-| macOS asks for Bluetooth access again after every rebuild | Run `macos/scripts/create-signing-identity.sh` once and rebuild. Without it the app is signed ad-hoc, and each build looks like a new app to macOS.                                                         |
-| The menu-bar icon is missing                              | macOS may have tucked it into the overflow (`«`) area of the menu bar.                                                                                                                                      |
-| Heights look wrong                                        | The desk must display inches; heights are read in the desk's display unit.                                                                                                                                  |
+| Symptom                                                   | Fix                                                                                                                                                                                                                                     |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `could not find an Uplift desk`                           | Make sure the desk has power and is in Bluetooth range. If a phone (e.g. the Uplift app) is connected to the adapter, disconnect it: the adapter stops advertising while another device holds a connection.                             |
+| The menu bar says Bluetooth access denied                 | System Settings › Privacy & Security › Bluetooth › enable **Uplift Connect**.                                                                                                                                                           |
+| macOS asks for Bluetooth access again after every rebuild | Run `macos/scripts/create-signing-identity.sh` once and rebuild. Without it the app is signed ad-hoc, and each build looks like a new app to macOS. Apps from `install.sh` are signed ad hoc too, so macOS asks once after each update. |
+| The menu-bar icon is missing                              | macOS may have tucked it into the overflow (`«`) area of the menu bar.                                                                                                                                                                  |
+| Heights look wrong                                        | The desk must display inches; heights are read in the desk's display unit.                                                                                                                                                              |
 
 ## Development
 
@@ -193,7 +213,7 @@ The Python package and the macOS app share one [semantic version](https://semver
 | `fix`                                                                              | patch | `1.4.2 → 1.4.3` |
 | Only `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert` | none  |                 |
 
-The largest bump wins, so two `fix` commits and a `feat` make one minor release. The new version is tagged `vX.Y.Z` and published as a [GitHub release](https://github.com/mjspeck/uplift-connect/releases) with generated notes and the Python wheel and sdist.
+The largest bump wins, so two `fix` commits and a `feat` make one minor release. The new version is tagged `vX.Y.Z` and published as a [GitHub release](https://github.com/mjspeck/uplift-connect/releases) with generated notes, the Python wheel and sdist, and the menu-bar app as `Uplift-Connect-X.Y.Z.zip` (universal, signed ad hoc), which `install.sh` downloads.
 
 Between releases, a checkout reports the last release plus the commits since, e.g. `1.2.0.post1.dev3+g1a2b3c4`. To build from a source download without git history, set the version yourself: `SETUPTOOLS_SCM_PRETEND_VERSION=1.2.0 macos/scripts/build-app.sh` (the Python build honors the same variable).
 

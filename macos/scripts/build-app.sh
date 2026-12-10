@@ -5,6 +5,7 @@
 # docs/adr/0002-lock-elected-usage-recorder.md).
 # Signs with the "Uplift Connect Local Signing" identity (see create-signing-identity.sh) when it exists,
 # so macOS keeps the app's Bluetooth permission across rebuilds; otherwise signs ad-hoc.
+# --universal builds for both Apple silicon and Intel Macs, as release.yml does for the published app.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -12,17 +13,20 @@ cd "$(dirname "$0")/.."
 product=UpliftMenuBar
 name="Uplift Connect"
 bundle_id=com.mattspeck.uplift-connect
-case ${1:-} in
-"") ;;
---dev)
-    name="Uplift Connect Dev"
-    bundle_id+=.dev
-    ;;
-*)
-    echo "usage: build-app.sh [--dev]" >&2
-    exit 2
-    ;;
-esac
+swift_args=(-c release)
+for arg in "$@"; do
+    case $arg in
+        --dev)
+            name="Uplift Connect Dev"
+            bundle_id=com.mattspeck.uplift-connect.dev
+            ;;
+        --universal) swift_args+=(--arch arm64 --arch x86_64) ;;
+        *)
+            echo "usage: $0 [--dev] [--universal]" >&2
+            exit 2
+            ;;
+    esac
+done
 app="build/$name.app"
 
 # Keep LSMinimumSystemVersion in sync with `platforms: [.macOS(.vNN)]` in Package.swift.
@@ -44,8 +48,8 @@ else
 fi
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "version $version is not X.Y.Z" >&2; exit 1; }
 
-swift build -c release --product "$product"
-bin_dir=$(swift build -c release --show-bin-path)
+swift build "${swift_args[@]}" --product "$product"
+bin_dir=$(swift build "${swift_args[@]}" --show-bin-path)
 
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS"
