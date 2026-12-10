@@ -5,7 +5,7 @@ uplift-connect controls an Uplift standing desk over Bluetooth LE and tracks sit
 | Path                  | What                                                                                                                            | Stack                                           |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
 | `src/uplift_connect/` | Python package: `protocol.py` (wire format), `desk.py` (API), `usage.py` (reports), `cli.py`, `history_tui.py`, `mcp_server.py` | Python 3.13+, uv, bleak, Textual, MCP           |
-| `macos/`              | Menu-bar app: `UpliftProtocol`, `UpliftTracking` (SQLite height log), `UpliftMenuBar`                                           | Swift 6, SwiftPM, AppKit/SwiftUI, CoreBluetooth |
+| `macos/`              | Menu-bar app: `UpliftProtocol`, `UpliftTracking` (SQLite height log), `UpliftHistory` (history window), `UpliftMenuBar`         | Swift 6, SwiftPM, AppKit/SwiftUI, CoreBluetooth |
 | `tests/`              | Python tests                                                                                                                    | pytest                                          |
 
 The README's "Bluetooth protocol" section is the reference for frames, opcodes, and units. Python and Swift each implement it; change both together.
@@ -17,6 +17,7 @@ The README's "Bluetooth protocol" section is the reference for frames, opcodes, 
 - Heights on the wire are tenths of the desk's display unit. Everything here assumes the desk displays inches; set to centimeters, heights and usage reports are wrong. Preset values (`25`–`28` notifications) are raw motor counts, not heights.
 - The adapter stops advertising while anything is connected. The menu-bar app stays connected; other clients on the same Mac reach the desk through `BleakAdapter.get_connected_devices`. Keep that path working.
 - Python: `uv run …`; add dependencies with `uv add`. Swift: `swift build` / `swift test` from `macos/`. Build the app with `macos/scripts/build-app.sh`; run `macos/scripts/create-signing-identity.sh` once per Mac so macOS keeps the Bluetooth permission across builds.
+- The README screenshots (`docs/history-window.png`, `docs/history-tui.png`) are rendered from fixed sample data by CI's `README screenshots` job, which fails when the committed ones are out of date. After changing the history window or `uplift history`, push, run `scripts/screenshots/fetch.sh` to copy CI's renders into `docs/`, and fold them into the change's commit: `git commit --fixup=<sha> docs/`, then `GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash origin/main` and `git push --force-with-lease`. Never push the `fixup!` commit itself; the `Conventional Commits` check rejects its subject. `scripts/screenshots/render.sh` renders a local preview; don't commit it, since other macOS versions draw differently.
 - Keep pinned versions in step: the ruff pin in `pyproject.toml` with the ruff-pre-commit `rev`, and the gitleaks `rev` in `.pre-commit-config.yaml` with the gitleaks image in `.github/workflows/security.yml`.
 
 ## Commits

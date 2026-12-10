@@ -4,7 +4,7 @@ import UpliftTracking
 
 /// Sitting/standing time over a chosen range: hour by hour for today, per day (or per week for
 /// long spans) otherwise.
-struct HistoryView: View {
+public struct HistoryView: View {
     enum Range: Hashable, CaseIterable {
         case today, week, month, quarter, year, custom
 
@@ -61,6 +61,16 @@ struct HistoryView: View {
     let loadDays: (Date, Date) throws -> [UsageBucket]
     let loadHours: (Date) throws -> [UsageBucket]
 
+    /// `loadDays` returns per-day buckets for a date range; `loadHours` returns per-hour
+    /// buckets for one day.
+    public init(
+        loadDays: @escaping (Date, Date) throws -> [UsageBucket],
+        loadHours: @escaping (Date) throws -> [UsageBucket]
+    ) {
+        self.loadDays = loadDays
+        self.loadHours = loadHours
+    }
+
     @State private var range: Range = .week
     @State private var customStart = Calendar.current.date(byAdding: .day, value: -13, to: .now) ?? .now
     @State private var customEnd = Date.now
@@ -79,7 +89,7 @@ struct HistoryView: View {
         return usage.count > Self.maxDailyBars ? .week : .day
     }
 
-    var body: some View {
+    public var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             controls
             if let error {

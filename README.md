@@ -150,8 +150,11 @@ The log lives in `~/Library/Application Support/uplift-connect/desk.db` (SQLite,
 uv sync && uv run pre-commit install   # hooks: lint, format, ty, and Conventional Commit messages
 uv run pytest                          # Python tests
 uv run pre-commit run --all-files      # every check CI's lint job runs
-cd macos && swift test                 # Swift tests
+(cd macos && swift test)               # Swift tests
+scripts/screenshots/render.sh          # preview the README screenshots (macOS)
 ```
+
+The README screenshots are drawn by the real history window and `uplift history` from fixed sample data. CI's `README screenshots` job renders them on a pinned macOS runner, fails when the committed ones are out of date, and uploads its renders as the run's `screenshots` artifact. After a UI change, push, then run `scripts/screenshots/fetch.sh` to copy CI's renders into `docs/` and commit them. A local render is only a preview, because other macOS versions draw controls differently.
 
 Commits and pull request titles follow [Conventional Commits](https://www.conventionalcommits.org/). Changes reach `main` through pull requests, and merging requires the CI, Conventional Commits, security, CodeQL, and dependency review checks to pass. See [SECURITY.md](SECURITY.md) to report a vulnerability.
 
@@ -173,7 +176,7 @@ Between releases, a checkout reports the last release plus the commits since, e.
 | Path                  | Contents                                                                                                                        |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `src/uplift_connect/` | Python package: `protocol.py` (wire format), `desk.py` (API), `usage.py` (reports), `cli.py`, `history_tui.py`, `mcp_server.py` |
-| `macos/`              | SwiftPM package: `UpliftProtocol`, `UpliftTracking` (SQLite log), `UpliftMenuBar` (the app)                                     |
+| `macos/`              | SwiftPM package: `UpliftProtocol`, `UpliftTracking` (SQLite log), `UpliftHistory` (history window), `UpliftMenuBar` (the app)   |
 
 <details>
 <summary>Bluetooth protocol</summary>

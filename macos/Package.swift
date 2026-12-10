@@ -11,7 +11,10 @@ let package = Package(
     targets: [
         .target(name: "UpliftProtocol"),
         .target(name: "UpliftTracking", linkerSettings: [.linkedLibrary("sqlite3")]),
-        .executableTarget(name: "UpliftMenuBar", dependencies: ["UpliftProtocol", "UpliftTracking"]),
+        .target(name: "UpliftHistory", dependencies: ["UpliftTracking"]),
+        .executableTarget(name: "UpliftMenuBar", dependencies: ["UpliftProtocol", "UpliftTracking", "UpliftHistory"]),
+        // Renders the README's history-window screenshot (scripts/screenshots/render.sh).
+        .executableTarget(name: "RenderScreenshots", dependencies: ["UpliftHistory", "UpliftTracking"]),
         .testTarget(name: "UpliftProtocolTests", dependencies: ["UpliftProtocol"]),
         .testTarget(name: "UpliftTrackingTests", dependencies: ["UpliftTracking"]),
     ]
