@@ -158,18 +158,20 @@ install_app() {
     fi
 
     quit_bin "$app_dir/$app_name/Contents/MacOS/$executable"
-    hold_install_lock
 
     # Stage next to the destination, move the old bundle aside, then put the new one in
     # place. The backup keeps a stable name so a later run can restore it if this one was
     # interrupted between the two renames. The EXIT trap puts it back if the new one never
-    # lands; it stays until open succeeds.
+    # lands; it stays until open succeeds. Re-check the lock marker immediately before each
+    # rename so a displaced holder aborts instead of racing another installer.
     staged="$app_dir/.$app_name.new.$$"
     old="$app_dir/.$app_name.bak"
+    hold_install_lock
     if [ ! -e "$app_dir/$app_name" ] && [ -d "$old" ]; then
         say "Restoring the previous Uplift Connect left by an interrupted install..."
         mv "$old" "$app_dir/$app_name"
     fi
+    hold_install_lock
     rm -rf "$staged"
     mv "$tmp/app/$app_name" "$staged"
     restore_app() {
@@ -181,13 +183,16 @@ install_app() {
         cleanup
     }
     trap restore_app EXIT
+    hold_install_lock
     if [ -e "$app_dir/$app_name" ]; then
         rm -rf "$old"
         mv "$app_dir/$app_name" "$old"
     fi
+    hold_install_lock
     mv "$staged" "$app_dir/$app_name"
     trap cleanup EXIT
 
+    hold_install_lock
     say "Installed $app_dir/$app_name"
     open "$app_dir/$app_name"
     rm -rf "$old"
@@ -200,6 +205,7 @@ install_app() {
         other=/Applications
     fi
     if [ -d "$other/$app_name" ]; then
+        hold_install_lock
         quit_bin "$other/$app_name/Contents/MacOS/$executable"
         # Best-effort: an undeletable system copy must not abort before the CLI step.
         if rm -rf "${other:?}/$app_name" 2>/dev/null; then
@@ -314,6 +320,7 @@ main() {
     hold_install_lock
     install_app
     if [ -z "${UPLIFT_NO_CLI:-}" ]; then
+        hold_install_lock
         install_cli
     fi
 
