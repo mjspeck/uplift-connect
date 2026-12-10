@@ -10,13 +10,26 @@ from uplift_connect.usage import UsageError, daily_usage, hourly_usage, timeline
 NOW = datetime(2026, 12, 8, 15, 0)
 
 
-def make_db(path, segments):
+def make_db(path, segments, live=None):
+    """Build a desk.db.
+
+    ``live`` is ``(segment_id, heartbeat_datetime)`` for an open span.
+    """
     with closing(sqlite3.connect(path)) as db, db:
         db.execute('CREATE TABLE segments (id INTEGER PRIMARY KEY, start REAL, "end" REAL, height_in REAL)')
+        db.execute(
+            "CREATE TABLE live (id INTEGER PRIMARY KEY CHECK (id = 1), segment_id INTEGER NOT NULL, heartbeat REAL NOT NULL)"
+        )
         db.executemany(
             'INSERT INTO segments (start, "end", height_in) VALUES (?, ?, ?)',
             [(start.timestamp(), end.timestamp(), height) for start, end, height in segments],
         )
+        if live is not None:
+            segment_id, heartbeat = live
+            db.execute(
+                "INSERT INTO live (id, segment_id, heartbeat) VALUES (1, ?, ?)",
+                (segment_id, heartbeat.timestamp()),
+            )
     return path
 
 
@@ -200,3 +213,40 @@ def test_timeline_starts_a_day_that_skips_midnight_at_the_first_real_hour(tmp_pa
     saturday, sunday = timeline(date(2026, 9, 5), date(2026, 9, 6), db_path=db)
     assert clock_spans(saturday) == [("23:00", "24:00")]
     assert clock_spans(sunday) == [("01:00", "02:00")]
+
+
+def test_timeline_extends_a_fresh_live_span_to_now(tmp_path):
+    # Stored end still equals start (pre-heartbeat); the live row marks it open.
+    start = datetime(2026, 12, 8, 9, 0, 10)
+    db = make_db(tmp_path / "desk.db", [(start, start, 41.4)], live=(1, start))
+    [day] = timeline(date(2026, 12, 8), date(2026, 12, 8), db_path=db, now=datetime(2026, 12, 8, 9, 0, 20))
+    assert clock_spans(day) == [("09:00", "09:00")]
+    assert day.spans[0].end == timedelta(hours=9, seconds=20)
+    assert day.spans[0].standing
+
+
+def test_timeline_extends_a_lagging_live_span_but_not_a_stale_or_closed_one(tmp_path):
+    now = datetime(2026, 12, 8, 10, 0)
+    open_start = datetime(2026, 12, 8, 9, 0)
+    # Heartbeat 30s ago: still fresh, so the span runs to `now`.
+    db = make_db(
+        tmp_path / "fresh.db",
+        [(open_start, datetime(2026, 12, 8, 9, 59, 30), 27.5)],
+        live=(1, datetime(2026, 12, 8, 9, 59, 30)),
+    )
+    [day] = timeline(date(2026, 12, 8), date(2026, 12, 8), db_path=db, now=now)
+    assert day.spans[0].end == timedelta(hours=10)
+
+    # Heartbeat 2 minutes ago: abandoned; stop at the stored end.
+    stale = make_db(
+        tmp_path / "stale.db",
+        [(open_start, datetime(2026, 12, 8, 9, 58), 27.5)],
+        live=(1, datetime(2026, 12, 8, 9, 58)),
+    )
+    [day] = timeline(date(2026, 12, 8), date(2026, 12, 8), db_path=stale, now=now)
+    assert day.spans[0].end == timedelta(hours=9, minutes=58)
+
+    # Closed 30s ago (no live row): do not extend, even though the end is recent.
+    closed = make_db(tmp_path / "closed.db", [(open_start, datetime(2026, 12, 8, 9, 59, 30), 27.5)])
+    [day] = timeline(date(2026, 12, 8), date(2026, 12, 8), db_path=closed, now=now)
+    assert day.spans[0].end == timedelta(hours=9, minutes=59, seconds=30)

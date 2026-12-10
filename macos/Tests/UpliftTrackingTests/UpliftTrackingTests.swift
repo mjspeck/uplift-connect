@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import Testing
 import UpliftTracking
 
@@ -149,5 +150,43 @@ private func t(_ seconds: TimeInterval) -> Date { Date(timeIntervalSince1970: 1_
         #expect(try reopened.segments(overlapping: DateInterval(start: t(0), end: t(60))) == [
             Segment(start: t(0), end: t(50), heightIn: 30),
         ])
+    }
+
+    @Test func writesAndClearsTheLiveRowForCrossProcessReaders() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "uplift-live-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appending(path: "desk.db")
+        let store = try UsageStore(url: url)
+        try store.apply([.open(start: t(0), heightIn: 30)])
+        let opened = try liveRow(at: url)
+        #expect(opened?.0 == 1)
+        #expect(opened?.1 == t(0).timeIntervalSince1970)
+        try store.apply([.extend(end: t(60))])
+        let extended = try liveRow(at: url)
+        #expect(extended?.0 == 1)
+        #expect(extended?.1 == t(60).timeIntervalSince1970)
+        try store.apply([.close(end: t(90))])
+        #expect(try liveRow(at: url) == nil)
+    }
+}
+
+private func liveRow(at url: URL) throws -> (Int64, Double)? {
+    var db: OpaquePointer?
+    defer { sqlite3_close(db) }
+    guard sqlite3_open_v2(url.path(percentEncoded: false), &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
+        throw UsageStoreError(description: "open failed")
+    }
+    var statement: OpaquePointer?
+    defer { sqlite3_finalize(statement) }
+    guard sqlite3_prepare_v2(db, "SELECT segment_id, heartbeat FROM live WHERE id = 1", -1, &statement, nil) == SQLITE_OK else {
+        throw UsageStoreError(description: "prepare failed")
+    }
+    switch sqlite3_step(statement) {
+    case SQLITE_ROW:
+        return (sqlite3_column_int64(statement, 0), sqlite3_column_double(statement, 1))
+    case SQLITE_DONE:
+        return nil
+    default:
+        throw UsageStoreError(description: "step failed")
     }
 }
