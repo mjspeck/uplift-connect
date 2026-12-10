@@ -69,6 +69,8 @@ quit_bin() {
 
 # Take ownership of a stale lock without removing lock_dir, so there is never a gap where
 # a third installer can mkdir a new lock. The reclaiming/ child is an exclusive gate.
+# Pass the observed owner PID to reclaim a dead owner; pass nothing to reclaim incomplete
+# initialization (missing or empty pid) after the caller's grace period.
 reclaim_lock() {
     observed_owner=${1:-}
     claim=$lock_dir/reclaiming
@@ -83,12 +85,14 @@ reclaim_lock() {
         fi
         return 1
     fi
+    owner_now=$(cat "$lock_dir/pid" 2>/dev/null || true)
     if [ -n "$observed_owner" ]; then
-        if [ "$(cat "$lock_dir/pid" 2>/dev/null)" != "$observed_owner" ]; then
+        if [ "$owner_now" != "$observed_owner" ]; then
             rmdir "$claim" 2>/dev/null || true
             return 1
         fi
-    elif [ -f "$lock_dir/pid" ]; then
+    elif [ -n "$owner_now" ]; then
+        # Incomplete-init reclaim: abort if a PID appeared since we decided to reclaim.
         rmdir "$claim" 2>/dev/null || true
         return 1
     fi
@@ -244,7 +248,22 @@ main() {
             break
         fi
         if [ -f "$lock_dir/pid" ]; then
-            owner=$(cat "$lock_dir/pid")
+            owner=$(cat "$lock_dir/pid" 2>/dev/null || true)
+            # Empty PID file: redirection truncated it but the write never landed. Treat as
+            # incomplete initialization — wait the grace period before reclaiming.
+            if [ -z "$owner" ]; then
+                if [ "$waited" -ge 5 ]; then
+                    if reclaim_lock; then
+                        break
+                    fi
+                    sleep 0.5
+                    waited=0
+                    continue
+                fi
+                sleep 0.5
+                waited=$((waited + 1))
+                continue
+            fi
             if kill -0 "$owner" 2>/dev/null; then
                 die "another uplift-connect install is already running"
             fi
@@ -252,15 +271,17 @@ main() {
             if reclaim_lock "$owner"; then
                 break
             fi
+            sleep 0.5
             waited=0
             continue
         fi
-        # Directory exists but has no PID yet: wait for the owner to write one.
+        # Directory exists but has no PID file yet: wait for the owner to write one.
         if [ "$waited" -ge 5 ]; then
             # Still empty after ~2.5s — a crash between mkdir and the PID write.
             if reclaim_lock; then
                 break
             fi
+            sleep 0.5
             waited=0
             continue
         fi
