@@ -211,12 +211,12 @@ Each command quits only the variant it replaces. [ADR 0002](docs/adr/0002-lock-e
 
 The Python package and the macOS app share one [semantic version](https://semver.org/), taken from the latest `vX.Y.Z` git tag. Nobody bumps it by hand: when commits merge to `main`, the release workflow works out the bump from the commits merged since the last tag:
 
-| Commits since the last release                                                     | Bump  | Example         |
-| ---------------------------------------------------------------------------------- | ----- | --------------- |
-| A breaking change: `type!:` or a `BREAKING CHANGE:` footer                         | major | `1.4.2 → 2.0.0` |
-| `feat`                                                                             | minor | `1.4.2 → 1.5.0` |
-| `fix`                                                                              | patch | `1.4.2 → 1.4.3` |
-| Only `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert` | none  |                 |
+| Commits since the last release                             | Bump  | Example         |
+| ---------------------------------------------------------- | ----- | --------------- |
+| A breaking change: `type!:` or a `BREAKING CHANGE:` footer | major | `1.4.2 → 2.0.0` |
+| `feat`                                                     | minor | `1.4.2 → 1.5.0` |
+| `fix`                                                      | patch | `1.4.2 → 1.4.3` |
+| Only other types, such as `docs` or `chore`                | none  |                 |
 
 The largest bump wins, so two `fix` commits and a `feat` make one minor release. The new version is tagged `vX.Y.Z` and published as a [GitHub release](https://github.com/mjspeck/uplift-connect/releases) with generated notes, the Python wheel and sdist, and the menu-bar app as `Uplift-Connect-X.Y.Z.zip` (universal, signed ad hoc), which `install.sh` downloads.
 

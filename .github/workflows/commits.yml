@@ -29,7 +29,18 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          pattern='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^()]+\))?!?: .+'
+          # Types and scopes come from the commit-msg hook in .pre-commit-config.yaml:
+          # its positional args are the types, and --scopes takes the comma-separated scopes.
+          args=$(yq -o=json '.repos[].hooks[] | select(.id == "conventional-pre-commit").args' .pre-commit-config.yaml)
+          types=$(jq -r 'index("--scopes") as $i | del(.[$i, $i + 1]) | join(",")' <<<"$args")
+          scopes=$(jq -r '.[index("--scopes") + 1]' <<<"$args")
+          for list in "$types" "$scopes"; do
+            if ! [[ "$list" =~ ^[a-z]+(,[a-z]+)*$ ]]; then
+              echo "::error::Could not read the commit types and scopes from .pre-commit-config.yaml"
+              exit 1
+            fi
+          done
+          pattern="^(${types//,/|})(\((${scopes//,/|})\))?!?: .+"
           # GitHub's Revert button writes `Revert "<subject>"` for the title and commit.
           revert='^Revert ".+"$'
           status=0

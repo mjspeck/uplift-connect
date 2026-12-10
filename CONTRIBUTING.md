@@ -37,7 +37,7 @@ To run your build of the menu-bar app next to the installed one, run `macos/scri
 
 ## Commits
 
-Commits and pull request titles follow [Conventional Commits](https://www.conventionalcommits.org/): `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, or `revert`. The `commit-msg` hook and CI check this.
+Commits and pull request titles follow [Conventional Commits](https://www.conventionalcommits.org/), with a type and, optionally, a scope from the `conventional-pre-commit` hook in [`.pre-commit-config.yaml`](.pre-commit-config.yaml): its arguments list the types, and its `--scopes` the scopes, with a comment saying what each scope covers. The `commit-msg` hook and CI check this.
 
 - One logical change per commit: a fix, a refactor, and a dependency bump are three commits. Keep formatting in its own commit.
 - Put the tests and docs a change needs in the same commit as the change.

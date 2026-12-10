@@ -39,8 +39,28 @@ repos:
     hooks:
       - id: conventional-pre-commit
         stages: [commit-msg]
+        # The positional args are the commit types. A scope is optional; when given, it
+        # must be one of --scopes. The Conventional Commits check in
+        # .github/workflows/commits.yml reads both lists. The scopes:
+        #   protocol     the Bluetooth wire format (protocol.py, UpliftProtocol)
+        #   api          the Python API (desk.py)
+        #   cli          the `uplift` command (cli.py)
+        #   mcp          the MCP server (mcp_server.py)
+        #   tracking     the sit/stand log and its reports (UpliftTracking, usage.py)
+        #   history      the history window and `uplift history` (UpliftHistory, history_tui.py)
+        #   app          the menu-bar app and its bundle (UpliftMenuBar, macos/scripts, macos/Resources)
+        #   install      install.sh
+        #   release      versioning and release.yml
+        #   security     CodeQL, gitleaks, pip-audit, dependency review
+        #   hooks        .pre-commit-config.yaml
+        #   deps         dependency and pin bumps
+        #   readme       README.md
+        #   agents       AGENTS.md
+        #   adr          docs/adr
         args:
           [
+            --scopes,
+            "protocol,api,cli,mcp,tracking,history,app,install,release,security,hooks,deps,readme,agents,adr",
             build,
             chore,
             ci,

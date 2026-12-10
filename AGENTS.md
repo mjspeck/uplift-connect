@@ -24,7 +24,7 @@ The README's "Bluetooth protocol" section is the reference for frames, opcodes, 
 
 ## Commits
 
-- Write [Conventional Commits](https://www.conventionalcommits.org/) (`feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`). The `commit-msg` hook and the `Conventional Commits` check enforce it, for PR titles too.
+- Write [Conventional Commits](https://www.conventionalcommits.org/) with a type and, optionally, a scope from the `conventional-pre-commit` hook in `.pre-commit-config.yaml`: its arguments list the types, and its `--scopes` the scopes, with a comment saying what each scope covers. The `commit-msg` hook and the `Conventional Commits` check both read those lists, and the check applies them to PR titles too. Add a scope there when a new part of the project needs one.
 - One logical change per commit: a fix, a refactor, a dependency bump, and a feature are four commits. Keep formatting in its own commit. Put the tests and docs a change needs in the same commit as the change.
 - Install the hooks once per clone with `uv run pre-commit install`. Never bypass them with `--no-verify` unless the human asks.
 - Never bump a version by hand. The package and the app take their version from the latest `vX.Y.Z` tag, and merging to `main` tags the next one from the Conventional Commits since the last tag: a breaking change (`type!:` or a `BREAKING CHANGE:` footer) is major, `feat` minor, `fix` patch, and any other type none (`release.yml`). So the commit type decides the release: pick it for what the change does to users.
