@@ -1,6 +1,6 @@
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/app-icon-dark.png"><img src="docs/app-icon-light.png" alt="Uplift Connect app icon" width="128" height="128"></picture></p>
 
-# uplift-connect
+# Uplift Connect
 
 [![CI](https://github.com/mjspeck/uplift-connect/actions/workflows/ci.yml/badge.svg)](https://github.com/mjspeck/uplift-connect/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/mjspeck/uplift-connect/actions/workflows/codeql.yml/badge.svg)](https://github.com/mjspeck/uplift-connect/actions/workflows/codeql.yml)
