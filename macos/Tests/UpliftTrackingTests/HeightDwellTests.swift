@@ -129,6 +129,44 @@ private func relaunched(_ dwell: HeightDwell) throws -> HeightDwell {
         #expect(valid.clamped(to: t(1000)) == valid)
     }
 
+    @Test func aStaleHeartbeatAfterKillRestartsTheClock() throws {
+        var dwell = dwell(at: 41.4, since: 0)
+        dwell.touch(at: t(1000))
+        dwell = try relaunched(dwell)
+        dwell.recoverAfterRelaunch(at: t(1000 + 15 * 60))
+        #expect(dwell.since == t(1000 + 15 * 60))
+        #expect(dwell.aliveAt == t(1000 + 15 * 60))
+    }
+
+    @Test func aFreshHeartbeatAfterKillKeepsTheClock() throws {
+        var dwell = dwell(at: 41.4, since: 0)
+        dwell.touch(at: t(1000))
+        dwell = try relaunched(dwell)
+        dwell.recoverAfterRelaunch(at: t(1000 + 15 * 60 - 1))
+        #expect(dwell.since == t(0))
+        #expect(dwell.aliveAt == t(1000 + 15 * 60 - 1))
+    }
+
+    @Test func aLegacySaveWithoutHeartbeatKeepsTheClock() throws {
+        var restored = try relaunched(dwell(at: 41.4, since: 0))
+        #expect(restored.aliveAt == nil)
+        restored.recoverAfterRelaunch(at: t(3 * 3600))
+        #expect(restored.since == t(0))  // may be a live handover from an older build
+        #expect(restored.aliveAt == t(3 * 3600))
+    }
+
+    @Test func recoverLeavesAnExplicitAbsenceForSetPresent() throws {
+        var dwell = dwell(at: 41.4, since: 0)
+        dwell.setPresent(false, at: t(1000))
+        dwell.touch(at: t(1000))
+        dwell = try relaunched(dwell)
+        dwell.recoverAfterRelaunch(at: t(1000 + 20 * 60))
+        #expect(dwell.since == t(0))  // absence still owns the break decision
+        #expect(dwell.awaySince == t(1000))
+        dwell.setPresent(true, at: t(1000 + 20 * 60))
+        #expect(dwell.since == t(1000 + 20 * 60))
+    }
+
     static let durations: [(seconds: TimeInterval, expected: String)] = [
         (0, "0m"), (59, "0m"), (45 * 60, "45m"), (60 * 60, "1h 00m"),
         (125 * 60, "2h 05m"), (24 * 3600 - 1, "23h 59m"), (76 * 3600, "3d 4h"), (-30, "0m"),

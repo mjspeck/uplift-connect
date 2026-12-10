@@ -2,7 +2,8 @@
 
 Each file records one architecture decision: the context, the decision, the alternatives rejected, and the consequences. An accepted record doesn't change; a later decision supersedes it with a new record. See [0001](0001-record-architecture-decisions.md) for the format.
 
-| ADR                                           | Decision                                                                                                  | Status   |
-| --------------------------------------------- | --------------------------------------------------------------------------------------------------------- | -------- |
-| [0001](0001-record-architecture-decisions.md) | Record architecture decisions                                                                             | Accepted |
-| [0002](0002-lock-elected-usage-recorder.md)   | The installed app and a development build run side by side; a file lock elects the one that records usage | Accepted |
+| ADR                                                 | Decision                                                                                                  | Status   |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | -------- |
+| [0001](0001-record-architecture-decisions.md)       | Record architecture decisions                                                                             | Accepted |
+| [0002](0002-lock-elected-usage-recorder.md)         | The installed app and a development build run side by side; a file lock elects the one that records usage | Accepted |
+| [0003](0003-dwell-heartbeat-restarts-after-kill.md) | A heartbeat in the saved time-at-height clock makes a killed recorder's downtime a break                  | Accepted |

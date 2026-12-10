@@ -6,6 +6,10 @@ import Foundation
 /// `breakLength` (screen locked, Mac asleep, idle, or the app quit). The app saves this
 /// whenever it changes and starts each launch from the saved value, so presence events and
 /// quitting always update the full record, and a break is judged at the actual return.
+///
+/// A process that dies without running terminate (SIGKILL, crash) never writes `awaySince`.
+/// `aliveAt` is a heartbeat written while the app runs; after a relaunch, a heartbeat older
+/// than `breakLength` counts as the same kind of break.
 public struct HeightDwell: Codable, Equatable, Sendable {
     /// Heights are reported in tenths of an inch; closer than this counts as the same height.
     static let tolerance = 0.05
@@ -20,6 +24,8 @@ public struct HeightDwell: Codable, Equatable, Sendable {
     public private(set) var since: Date?
     /// When the user's current absence began; nil while they're at the Mac.
     public private(set) var awaySince: Date?
+    /// When this process last saved the clock while running. Missing in older saves.
+    public private(set) var aliveAt: Date?
 
     public init() {}
 
@@ -47,12 +53,33 @@ public struct HeightDwell: Codable, Equatable, Sendable {
         since = now
     }
 
-    /// The saved clock as of `now`: a start or absence later than `now` (the system clock
-    /// moved backwards between runs) is moved to `now`, so the clock counts up again.
+    /// Heartbeat while the process is alive, so a kill without terminate still leaves a gap.
+    public mutating func touch(at time: Date) {
+        aliveAt = time
+    }
+
+    /// After loading a saved clock: if the previous recorder stopped heartbeating without
+    /// recording an absence (killed or crashed), a gap of at least `breakLength` is a break,
+    /// so the clock restarts at `now`. A save without `aliveAt`, written before the heartbeat
+    /// existed, is continued: it can't tell a kill from a recorder that handed over the lock
+    /// while still running.
+    public mutating func recoverAfterRelaunch(at now: Date) {
+        if awaySince == nil, since != nil, let aliveAt,
+            now.timeIntervalSince(aliveAt) >= Self.breakLength
+        {
+            since = now
+        }
+        aliveAt = now
+    }
+
+    /// The saved clock as of `now`: a start, absence, or heartbeat later than `now` (the
+    /// system clock moved backwards between runs) is moved to `now`, so the clock counts up
+    /// again.
     public func clamped(to now: Date) -> HeightDwell {
         var copy = self
         if let since, since > now { copy.since = now }
         if let awaySince, awaySince > now { copy.awaySince = now }
+        if let aliveAt, aliveAt > now { copy.aliveAt = now }
         return copy
     }
 
