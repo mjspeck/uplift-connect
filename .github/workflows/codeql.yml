@@ -23,6 +23,10 @@ jobs:
     outputs:
       include: ${{ steps.filter.outputs.include }}
       any: ${{ steps.filter.outputs.any }}
+      # JSON objects by language, on a pull request: the cache key of its SARIF, and whether
+      # this run reuses the SARIF saved under that key instead of analyzing.
+      keys: ${{ steps.filter.outputs.keys }}
+      reuse: ${{ steps.decide.outputs.reuse }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,41 +37,104 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
           all='[
             {"language": "python", "runner": "ubuntu-latest", "build-mode": "none"},
             {"language": "actions", "runner": "ubuntu-latest", "build-mode": "none"},
             {"language": "swift", "runner": "macos-latest", "build-mode": "manual"}
           ]'
-          # Pushes to main, the weekly run, and manual runs analyze every language, so the
-          # default branch always has a complete baseline. Editing this workflow does too.
-          if [ "$EVENT" != "pull_request" ]; then
-            languages=(python actions swift)
-          else
-            # NUL-delimited paths are never quoted (by default Git quotes non-ASCII names,
-            # which would break the prefix matches), and --no-renames lists both sides of a
-            # rename. Grepping a file rather than a pipe avoids a pipefail SIGPIPE false negative.
-            changed="$RUNNER_TEMP/changed-files"
-            git diff -z --name-only --no-renames "$BASE_SHA...$HEAD_SHA" > "$changed"
-            has() { grep -zqE "$1" "$changed"; }
-            if has '^\.github/workflows/codeql\.yml$'; then
-              languages=(python actions swift)
-            else
-              languages=()
-              if has '^(src/|tests/|pyproject\.toml$|uv\.lock$)'; then languages+=(python); fi
-              if has '^\.github/'; then languages+=(actions); fi
-              if has '^macos/'; then languages+=(swift); fi
+          codeql=.github/workflows/codeql.yml
+          # Each language's inputs, as Git pathspecs. Every language lists this workflow, so
+          # editing it analyzes them all.
+          inputs() {
+            case "$1" in
+              # CodeQL reads every Python file in the repository, not only the package's.
+              python) set -- '*.py' pyproject.toml uv.lock ;;
+              # Workflows, and action manifests wherever they are.
+              actions) set -- .github/ ':(glob)**/action.yml' ':(glob)**/action.yaml' ;;
+              swift) set -- macos/ ;;
+            esac
+            printf '%s\n' "$@" "$codeql"
+          }
+          mapfile -t candidates < <(jq -r '.[].language' <<<"$all")
+          languages=()
+          keys=()
+          for language in "${candidates[@]}"; do
+            mapfile -t paths < <(inputs "$language")
+            # Pushes to main, the weekly run, and manual runs analyze every language, so the
+            # default branch always has a complete baseline.
+            if [ "$EVENT" != pull_request ]; then
+              languages+=("$language")
+              continue
             fi
-          fi
+            # A pull request analyzes the languages whose inputs it changes; a failed diff
+            # counts as a change.
+            if ! git diff --quiet --no-renames "$BASE_SHA...$HEAD_SHA" -- "${paths[@]}"; then
+              languages+=("$language")
+              echo "$language=true" >> "$GITHUB_OUTPUT"
+            fi
+            # A fork's pull request always analyzes: any workflow in a pull request can write
+            # its cache, and a fork's author isn't trusted to vouch for an analysis.
+            if [ "$SAME_REPO" != true ]; then continue; fi
+            # The key hashes the mode, blob, and path of each input file in the merge commit
+            # under test, and the pull request's diff of those files: CodeQL reports some
+            # alerts only on lines the pull request changes, so the same files with another
+            # diff can give other results. If Git fails, the language gets no key, so it is
+            # analyzed and nothing is saved.
+            if git ls-files -s -z -- "${paths[@]}" > "$RUNNER_TEMP/inputs" &&
+              git diff --full-index --no-renames "$BASE_SHA...$HEAD_SHA" -- "${paths[@]}" >> "$RUNNER_TEMP/inputs"; then
+              keys+=(--arg "$language" "codeql-$language-$(sha256sum < "$RUNNER_TEMP/inputs" | cut -d' ' -f1)")
+            fi
+          done
           include=$(jq -c '[.[] | select(.language as $l | $ARGS.positional | index($l))]' --args "${languages[@]}" <<<"$all")
           echo "Languages to analyze: $include"
           printf 'include=%s\nany=%s\n' "$include" "$([ "$include" != "[]" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          jq -nr '"keys=\($ARGS.named | tojson)"' "${keys[@]}" | tee -a "$GITHUB_OUTPUT"
+      # On a pull request, the analyze job saves a language's SARIF under its key when it
+      # succeeds, so an entry means this pull request already had an analysis of exactly
+      # these inputs and this diff. lookup-only downloads nothing. The path is the same
+      # string, and the same place relative to the workspace, on Ubuntu and macOS, so an
+      # entry saved on one is found on the other.
+      - id: python
+        if: steps.filter.outputs.python == 'true' && fromJSON(steps.filter.outputs.keys).python
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/codeql-sarif
+          key: ${{ fromJSON(steps.filter.outputs.keys).python }}
+          lookup-only: true
+      - id: actions
+        if: steps.filter.outputs.actions == 'true' && fromJSON(steps.filter.outputs.keys).actions
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/codeql-sarif
+          key: ${{ fromJSON(steps.filter.outputs.keys).actions }}
+          lookup-only: true
+      - id: swift
+        if: steps.filter.outputs.swift == 'true' && fromJSON(steps.filter.outputs.keys).swift
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/codeql-sarif
+          key: ${{ fromJSON(steps.filter.outputs.keys).swift }}
+          lookup-only: true
+      # A cache miss or error analyzes.
+      - id: decide
+        env:
+          PYTHON: ${{ steps.python.outputs.cache-hit }}
+          ACTIONS: ${{ steps.actions.outputs.cache-hit }}
+          SWIFT: ${{ steps.swift.outputs.cache-hit }}
+        run: |
+          reuse=$(jq -nc '$ARGS.named | map_values(. == "true")' \
+            --arg python "$PYTHON" --arg actions "$ACTIONS" --arg swift "$SWIFT")
+          echo "Reused analyses: $reuse"
+          echo "reuse=$reuse" >> "$GITHUB_OUTPUT"
 
   analyze:
     name: Analyze (${{ matrix.language }})
     needs: changes
     if: needs.changes.outputs.any == 'true'
-    runs-on: ${{ matrix.runner }}
+    # Reusing an analysis only uploads its SARIF, which needs no macOS runner.
+    runs-on: ${{ fromJSON(needs.changes.outputs.reuse)[matrix.language] && 'ubuntu-latest' || matrix.runner }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -75,26 +142,62 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # A reused analysis keeps its matrix entry: code scanning records the matrix as part
+        # of the analysis's configuration.
         include: ${{ fromJSON(needs.changes.outputs.include) }}
+    env:
+      REUSE: ${{ fromJSON(needs.changes.outputs.reuse)[matrix.language] }}
+      KEY: ${{ fromJSON(needs.changes.outputs.keys)[matrix.language] }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: matrix.language == 'swift'
+      # The SARIF lives outside the checkout, so no file from the pull request can end up in
+      # it. The cache steps name it ~/codeql-sarif; the CodeQL steps need the expanded path.
+      - run: echo "SARIF_DIR=$HOME/codeql-sarif" >> "$GITHUB_ENV"
+      # Inputs and diff identical to an analyzed commit: upload that analysis for this commit,
+      # so code scanning has an analysis of every commit that would have run one.
+      - id: restore
+        if: env.REUSE == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/codeql-sarif
+          key: ${{ env.KEY }}
+      # A rerun of only this job would reuse the changes job's decision and fail again.
+      - if: env.REUSE == 'true' && steps.restore.outputs.cache-hit != 'true'
+        run: |
+          echo "::error::The cached analysis $KEY was evicted after the lookup. Re-run all jobs, not only the failed ones, to analyze afresh."
+          exit 1
+      - if: env.REUSE == 'true'
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: ${{ env.SARIF_DIR }}/${{ matrix.language }}.sarif
+          category: /language:${{ matrix.language }}
+      - if: matrix.language == 'swift' && env.REUSE != 'true'
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
           xcode-version: latest-stable
-      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - if: env.REUSE != 'true'
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
           queries: security-extended
-      - if: matrix.build-mode == 'manual'
+      - if: matrix.build-mode == 'manual' && env.REUSE != 'true'
         working-directory: macos
         run: swift build
-      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - if: env.REUSE != 'true'
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}
+          output: ${{ env.SARIF_DIR }}
+      # Saved after the upload, so an entry means code scanning accepted this analysis. Only
+      # a same-repository pull request has a key.
+      - if: env.KEY != '' && env.REUSE != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/codeql-sarif
+          key: ${{ env.KEY }}
 
   # The one CodeQL check branch protection requires. Languages a pull request doesn't
   # touch aren't analyzed, and a skipped matrix job reports under its unexpanded name,
