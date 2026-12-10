@@ -38,17 +38,19 @@ Control your **Uplift standing desk from your Mac** over its Bluetooth adapter, 
 ## Quick start
 
 ```sh
-git clone git@github.com:mjspeck/uplift-connect.git && cd uplift-connect
-uv sync
+uv tool install git+https://github.com/mjspeck/uplift-connect   # puts `uplift` and `uplift-mcp` on your PATH
 
-uv run uplift scan        # find your desk
-uv run uplift status      # 27.5"
-uv run uplift preset 2    # go to keypad preset 2
+uplift scan        # find your desk
+uplift status      # 27.5"
+uplift preset 2    # go to keypad preset 2
 ```
 
-Then build and start the menu-bar app so your sitting/standing time gets recorded:
+The commands work from any directory. Update with `uv tool upgrade uplift-connect`. Working on a clone? Install it with `uv tool install --editable .` instead, so `uplift` runs your checkout's code.
+
+Then clone the repo, and build and start the menu-bar app so your sitting/standing time gets recorded:
 
 ```sh
+git clone git@github.com:mjspeck/uplift-connect.git && cd uplift-connect
 macos/scripts/create-signing-identity.sh   # once: local signing certificate, so macOS remembers Bluetooth access
 macos/scripts/build-app.sh
 open "macos/build/Uplift Connect.app"
@@ -75,14 +77,14 @@ The **history window** charts sitting vs standing time hour by hour for today, o
 ## Command line
 
 ```sh
-uv run uplift status               # current height
-uv run uplift preset 1             # keypad preset 1-4
-uv run uplift height 41            # move to 41", lands within ~0.3"
-uv run uplift up                   # one ~1.3" step (also: down)
-uv run uplift stop
-uv run uplift watch                # print every height change, including keypad moves
-uv run uplift history              # interactive sitting/standing chart
-uv run uplift report --days 7      # the same totals as a plain table
+uplift status               # current height
+uplift preset 1             # keypad preset 1-4
+uplift height 41            # move to 41", lands within ~0.3"
+uplift up                   # one ~1.3" step (also: down)
+uplift stop
+uplift watch                # print every height change, including keypad moves
+uplift history              # interactive sitting/standing chart
+uplift report --days 7      # the same totals as a plain table
 ```
 
 In `uplift history`, press `t` for today (hour by hour), `1`–`4` for 7 days / 30 days / 90 days / 1 year, `c` to type a custom `YYYY-MM-DD` range (Enter to apply, Esc to close), `r` to refresh, and `q` to quit.
@@ -94,7 +96,7 @@ Global options go before the command, e.g. `uplift --timeout 5 status`. With mor
 Add the server to Claude Code (or any MCP client that runs stdio servers):
 
 ```sh
-claude mcp add uplift-desk -- uv --directory /path/to/uplift-connect run uplift-mcp
+claude mcp add uplift-desk -- uplift-mcp
 ```
 
 | Tool                  | Description                                              |
