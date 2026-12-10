@@ -15,10 +15,18 @@ min_macos=${min_macos%.}
 [[ -n $min_macos ]] || { echo "could not read macOS platform from Package.swift" >&2; exit 1; }
 [[ $min_macos == *.* ]] || min_macos+=".0"
 
-# The app and the Python package share one version: [project].version in pyproject.toml
-# (a basic or literal TOML string, so either quote style).
-version=$(awk -F"[\"']" '/^\[/ { in_project = ($0 == "[project]") } in_project && /^version *=/ { print $2; exit }' ../pyproject.toml)
-[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "could not read an X.Y.Z version from pyproject.toml" >&2; exit 1; }
+# The app and the Python package share one version: the latest vX.Y.Z release tag, which
+# release.yml creates when releasable commits merge to main. SETUPTOOLS_SCM_PRETEND_VERSION
+# overrides it, as it does for the Python build: for a release built before its tag exists,
+# or a source download without git history.
+if [[ -n ${SETUPTOOLS_SCM_PRETEND_VERSION:-} ]]; then
+    version=$SETUPTOOLS_SCM_PRETEND_VERSION
+else
+    version=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null) ||
+        { echo "no vX.Y.Z release tag found; run \`git fetch --tags\`, or set SETUPTOOLS_SCM_PRETEND_VERSION=X.Y.Z" >&2; exit 1; }
+    version=${version#v}
+fi
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "version $version is not X.Y.Z" >&2; exit 1; }
 
 swift build -c release --product "$product"
 bin_dir=$(swift build -c release --show-bin-path)
