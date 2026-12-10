@@ -38,14 +38,14 @@ Control your **Uplift standing desk from your Mac** over its Bluetooth adapter, 
 ## Quick start
 
 ```sh
-uv tool install git+https://github.com/mjspeck/uplift-connect   # puts `uplift` and `uplift-mcp` on your PATH
+uv tool install git+https://github.com/mjspeck/uplift-connect   # installs `uplift` and `uplift-mcp` into uv's tool bin directory
 
 uplift scan        # find your desk
 uplift status      # 27.5"
 uplift preset 2    # go to keypad preset 2
 ```
 
-The commands work from any directory. Update with `uv tool upgrade uplift-connect`. Working on a clone? Install it with `uv tool install --editable .` instead, so `uplift` runs your checkout's code.
+The commands work from any directory. If `uplift` is not found, run `uv tool update-shell`, then open a new terminal. Update with `uv tool upgrade uplift-connect`. Working on a clone? Install it with `uv tool install --editable .` instead, so `uplift` runs your checkout's code.
 
 Then clone the repo, and build and start the menu-bar app so your sitting/standing time gets recorded:
 
@@ -110,6 +110,12 @@ claude mcp add uplift-desk -- uplift-mcp
 Movement tools wait until the desk stops and return the final height. The server tells agents to move the desk only when you ask.
 
 ## Python API
+
+Install the package into the project where you will import it:
+
+```sh
+uv add git+https://github.com/mjspeck/uplift-connect
+```
 
 ```python
 import asyncio
