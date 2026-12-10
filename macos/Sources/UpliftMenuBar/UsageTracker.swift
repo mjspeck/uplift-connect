@@ -119,41 +119,25 @@ final class UsageTracker {
                 try store.apply(actions)
             } catch {
                 log.error("Usage write failed: \(error, privacy: .public)")
-                // Rollbacks restore the previous open row. Finish any close and re-apply any open
-                // on this same serial queue before later heartbeats or transitions run, so the
-                // store matches the writer the MainActor already advanced.
-                var closeEnd: Date?
-                var open: (start: Date, heightIn: Double)?
-                for action in actions {
-                    switch action {
-                    case .close(let end):
-                        closeEnd = end
-                    case .open(let start, let heightIn):
-                        open = (start, heightIn)
-                    default:
-                        break
+                // Retry only the close/open actions in one apply so a rotation cannot commit
+                // the close without its replacement open, and an open-only retry never stamps
+                // `.now` onto a prior segment. Two attempts cover ~4s of SQLITE_BUSY.
+                let recovery = actions.filter {
+                    switch $0 {
+                    case .close, .open: true
+                    default: false
                     }
                 }
-                guard closeEnd != nil || open != nil else { return }
-                // Two attempts cover ~4s of SQLITE_BUSY (busy timeout is 2s). Stay on this
-                // queue so later heartbeats cannot extend the row while the close is pending.
-                var recovered = false
+                guard !recovery.isEmpty else { return }
                 for attempt in 1...2 {
                     do {
-                        try store.forceCloseOpenSegment(at: closeEnd ?? .now)
-                        if let open {
-                            try store.apply([.open(start: open.start, heightIn: open.heightIn)])
-                        }
-                        recovered = true
-                        break
+                        try store.apply(recovery)
+                        return
                     } catch {
                         log.error(
                             "Reconciling after a failed write failed (attempt \(attempt)): \(error, privacy: .public)"
                         )
                     }
-                }
-                if !recovered {
-                    log.error("Giving up reconciling after a failed write; open row may still be live")
                 }
             }
         }
