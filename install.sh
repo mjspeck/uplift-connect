@@ -67,15 +67,26 @@ quit_bin() {
     done
 }
 
-# Atomically take a contested lock directory by renaming it aside. Only the process whose
-# mv succeeds may delete it, so two reclaimers cannot both destroy a live replacement.
+# Reclaim a stale lock by renaming it aside, then checking it still matches the owner we
+# observed. If another installer already replaced the lock, we put theirs back and fail.
+# Rename atomicity alone is not enough: a peer can mv our freshly recreated lock.
 reclaim_lock() {
+    observed_owner=${1:-}
     reclaimed=$lock_dir.reclaim.$$
-    if mv "$lock_dir" "$reclaimed" 2>/dev/null; then
-        rm -rf "$reclaimed"
-        return 0
+    if ! mv "$lock_dir" "$reclaimed" 2>/dev/null; then
+        return 1
     fi
-    return 1
+    if [ -n "$observed_owner" ]; then
+        if [ "$(cat "$reclaimed/pid" 2>/dev/null)" != "$observed_owner" ]; then
+            mv "$reclaimed" "$lock_dir" 2>/dev/null || true
+            return 1
+        fi
+    elif [ -f "$reclaimed/pid" ]; then
+        mv "$reclaimed" "$lock_dir" 2>/dev/null || true
+        return 1
+    fi
+    rm -rf "$reclaimed"
+    return 0
 }
 
 latest_version() {
@@ -104,10 +115,11 @@ install_app() {
     [ -d "$tmp/app/$app_name" ] || die "$zip doesn't contain $app_name"
 
     # Prefer an existing install so we update it in place instead of creating a second
-    # copy with the same bundle identifier in the other Applications folder.
+    # copy with the same bundle identifier in the other Applications folder. Only keep a
+    # system install when /Applications is writable; otherwise fall back to ~/Applications.
     if [ -d "$HOME/Applications/$app_name" ]; then
         app_dir=$HOME/Applications
-    elif [ -d "/Applications/$app_name" ]; then
+    elif [ -d "/Applications/$app_name" ] && [ -w /Applications ]; then
         app_dir=/Applications
     elif [ -w /Applications ]; then
         app_dir=/Applications
@@ -159,8 +171,12 @@ install_app() {
     fi
     if [ -d "$other/$app_name" ]; then
         quit_bin "$other/$app_name/Contents/MacOS/$executable"
-        rm -rf "${other:?}/$app_name"
-        say "Removed the other copy at $other/$app_name"
+        # Best-effort: an undeletable system copy must not abort before the CLI step.
+        if rm -rf "${other:?}/$app_name" 2>/dev/null; then
+            say "Removed the other copy at $other/$app_name"
+        else
+            say "warning: could not remove $other/$app_name; left it in place and kept $app_dir/$app_name"
+        fi
     fi
 }
 
@@ -223,9 +239,9 @@ main() {
             if kill -0 "$owner" 2>/dev/null; then
                 die "another uplift-connect install is already running"
             fi
-            # Owner is gone. Rename-aside so a peer that also saw this dead PID cannot
-            # delete the lock we are about to recreate.
-            reclaim_lock || true
+            # Owner is gone. Reclaim only that stale identity; if a peer already replaced
+            # the lock, reclaim_lock puts theirs back and we retry.
+            reclaim_lock "$owner" || true
             waited=0
             continue
         fi
