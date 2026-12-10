@@ -65,18 +65,19 @@ public final class UsageStore: @unchecked Sendable {
         sqlite3_close(db)
     }
 
-    /// Performs `SegmentWriter` actions; several actions commit together.
+    /// Performs `SegmentWriter` actions in one transaction (segment + live row stay in sync).
     public func apply(_ actions: [SegmentWriter.Action]) throws {
         guard !actions.isEmpty else { return }
-        let batched = actions.count > 1
-        if batched { try execute("BEGIN IMMEDIATE") }
+        let previousOpen = openRowID
+        try execute("BEGIN IMMEDIATE")
         do {
             for action in actions {
                 try apply(action)
             }
-            if batched { try execute("COMMIT") }
+            try execute("COMMIT")
         } catch {
-            if batched { try? execute("ROLLBACK") }
+            try? execute("ROLLBACK")
+            openRowID = previousOpen
             throw error
         }
     }

@@ -206,11 +206,14 @@ def _read_segments(
     now_epoch = (now or datetime.now()).timestamp()
     # `with connection` only ends the transaction; closing() releases the connection.
     with closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)) as db:
+        # One deferred read transaction so live and segments agree if the writer commits between them.
+        db.execute("BEGIN")
         live_id, live_end = _fresh_live(db, now_epoch)
         rows = db.execute(
             'SELECT id, start, "end", height_in FROM segments WHERE start < ? AND ("end" > ? OR id = ?) ORDER BY start',
             (end, start, live_id),
         ).fetchall()
+        db.execute("COMMIT")
     return [
         (seg_start, live_end if seg_id == live_id else seg_end, height) for seg_id, seg_start, seg_end, height in rows
     ]
