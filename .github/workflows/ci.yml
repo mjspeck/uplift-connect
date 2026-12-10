@@ -22,10 +22,15 @@ jobs:
     timeout-minutes: 5
     outputs:
       python: ${{ steps.filter.outputs.python }}
-      macos: ${{ steps.filter.outputs.macos }}
+      macos: ${{ steps.decide.outputs.macos }}
       deps: ${{ steps.filter.outputs.deps }}
       workflows: ${{ steps.filter.outputs.workflows }}
-      screenshots: ${{ steps.filter.outputs.screenshots }}
+      screenshots: ${{ steps.decide.outputs.screenshots }}
+      # The slow jobs save a marker under their key when they pass; `passed` says one exists.
+      macos-key: ${{ steps.filter.outputs.macos-key }}
+      macos-passed: ${{ steps.macos-passed.outputs.cache-hit == 'true' }}
+      screenshots-key: ${{ steps.filter.outputs.screenshots-key }}
+      screenshots-passed: ${{ steps.screenshots-passed.outputs.cache-hit == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,30 +42,89 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          # Pushes to main and manual runs always run everything.
-          if [ "$EVENT" != "pull_request" ]; then
-            printf 'python=true\nmacos=true\ndeps=true\nworkflows=true\nscreenshots=true\n' >> "$GITHUB_OUTPUT"
-            exit 0
+          ci=.github/workflows/ci.yml
+          # Each path-filtered job's inputs, as Git pathspecs. Every job lists this workflow,
+          # so editing it reruns them all and an edited job is exercised.
+          inputs() {
+            case "$1" in
+              python) set -- src/ tests/ pyproject.toml uv.lock ;;
+              deps) set -- pyproject.toml uv.lock ;;
+              # A dependency change can update actionlint or zizmor, so it reruns them too.
+              workflows) set -- .github/ pyproject.toml uv.lock ;;
+              macos) set -- macos/ ;;
+              # Anything the README screenshots are drawn from, and the screenshots themselves.
+              screenshots)
+                set -- src/uplift_connect/ macos/Sources/ macos/Package.swift macos/Package.resolved \
+                  scripts/screenshots/ docs/history-window.png docs/history-tui.png \
+                  .python-version pyproject.toml uv.lock
+                ;;
+            esac
+            printf '%s\n' "$@" "$ci"
+          }
+          if [ "$EVENT" = pull_request ]; then
+            echo "Changed files:"
+            git diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA"
           fi
-          # NUL-delimited paths are never quoted (by default Git quotes non-ASCII names,
-          # which would break the prefix matches), and --no-renames lists both sides of a
-          # rename. Grepping a file rather than a pipe avoids a pipefail SIGPIPE false negative.
-          changed="$RUNNER_TEMP/changed-files"
-          git diff -z --name-only --no-renames "$BASE_SHA...$HEAD_SHA" > "$changed"
-          echo "Changed files:"
-          tr '\0' '\n' < "$changed"
-          has() { if grep -zqE "$1" "$changed"; then echo true; else echo false; fi; }
-          deps=$(has '^(pyproject\.toml|uv\.lock)$')
-          python=$(has '^(src/|tests/|pyproject\.toml$|uv\.lock$)')
-          macos=$(has '^macos/')
-          # A dependency change can update actionlint or zizmor, so it reruns them too.
-          workflows=$(has '^(\.github/|pyproject\.toml$|uv\.lock$)')
-          # Anything the README screenshots are drawn from, and the screenshots themselves.
-          screenshots=$(has '^(src/uplift_connect/|macos/Sources/|macos/Package\.swift$|scripts/screenshots/|docs/|pyproject\.toml$|uv\.lock$)')
-          # Editing this workflow reruns every job, so an edited job is exercised.
-          # Other workflow changes only run the workflow linters below.
-          if [ "$(has '^\.github/workflows/ci\.yml$')" = true ]; then python=true; macos=true; deps=true; screenshots=true; fi
-          printf 'python=%s\nmacos=%s\ndeps=%s\nworkflows=%s\nscreenshots=%s\n' "$python" "$macos" "$deps" "$workflows" "$screenshots" | tee -a "$GITHUB_OUTPUT"
+          for job in python deps workflows macos screenshots; do
+            mapfile -t paths < <(inputs "$job")
+            # Pushes to main and manual runs always run everything. On a pull request, a job
+            # runs if the pull request changes its inputs; a failed diff counts as a change.
+            if [ "$EVENT" != pull_request ] ||
+              ! git diff --quiet --no-renames "$BASE_SHA...$HEAD_SHA" -- "${paths[@]}"; then
+              echo "$job=true"
+            else
+              echo "$job=false"
+            fi
+            # The slow jobs' keys: a hash of the mode, blob, and path of each input file in
+            # the commit under test (the merge commit, on a pull request). If Git fails, the
+            # job gets no key, so it runs and saves no marker.
+            case "$job" in
+              macos | screenshots)
+                if git ls-files -s -z -- "${paths[@]}" > "$RUNNER_TEMP/inputs"; then
+                  echo "$job-key=ci-$job-passed-$(sha256sum < "$RUNNER_TEMP/inputs" | cut -d' ' -f1)"
+                fi
+                ;;
+            esac
+          done | tee -a "$GITHUB_OUTPUT"
+      # A marker under a job's key means the job passed on a commit with exactly these
+      # inputs, in this pull request or on main. lookup-only downloads nothing.
+      - id: macos-passed
+        if: steps.filter.outputs.macos == 'true' && steps.filter.outputs.macos-key != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ci-passed
+          key: ${{ steps.filter.outputs.macos-key }}
+          lookup-only: true
+      - id: screenshots-passed
+        if: steps.filter.outputs.screenshots == 'true' && steps.filter.outputs.screenshots-key != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ci-passed
+          key: ${{ steps.filter.outputs.screenshots-key }}
+          lookup-only: true
+      - id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          MACOS: ${{ steps.filter.outputs.macos }}
+          MACOS_PASSED: ${{ steps.macos-passed.outputs.cache-hit }}
+          SCREENSHOTS: ${{ steps.filter.outputs.screenshots }}
+          SCREENSHOTS_PASSED: ${{ steps.screenshots-passed.outputs.cache-hit }}
+        run: |
+          # A pull request skips a slow job whose inputs already passed it. A cache miss or
+          # error runs the job. Pushes to main always run it, so main's baseline is real.
+          # A fork's pull request always runs it: any workflow in a pull request can write
+          # its cache, and a fork's author isn't trusted to vouch for the markers.
+          decide() {
+            if [ "$EVENT" = pull_request ] && [ "$SAME_REPO" = true ] && [ "$3" = true ]; then
+              echo "::notice title=Skipping $1::Its inputs are identical to a commit it passed on."
+              echo "$1=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "$1=$2" | tee -a "$GITHUB_OUTPUT"
+            fi
+          }
+          decide macos "$MACOS" "$MACOS_PASSED"
+          decide screenshots "$SCREENSHOTS" "$SCREENSHOTS_PASSED"
 
   lint:
     name: Pre-commit hooks
@@ -190,6 +254,14 @@ jobs:
       # No signing identity on the runner, so this exercises the ad-hoc fallback; --universal
       # builds the app the way release.yml builds the one install.sh downloads.
       - run: scripts/build-app.sh --universal
+      # Marks these inputs as passed, so a later commit with the same inputs skips this job.
+      - if: needs.changes.outputs.macos-passed != 'true' && needs.changes.outputs.macos-key != ''
+        run: echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$GITHUB_WORKSPACE/.ci-passed"
+      - if: needs.changes.outputs.macos-passed != 'true' && needs.changes.outputs.macos-key != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ci-passed
+          key: ${{ needs.changes.outputs.macos-key }}
 
   screenshots:
     name: README screenshots
@@ -224,6 +296,15 @@ jobs:
           name: screenshots
           path: ${{ runner.temp }}/screenshots/
           if-no-files-found: ignore
+      # Marks these inputs as passed, so a later commit with the same inputs skips this job.
+      # Last, so a failed step, the upload included, leaves no marker.
+      - if: needs.changes.outputs.screenshots-passed != 'true' && needs.changes.outputs.screenshots-key != ''
+        run: echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > .ci-passed
+      - if: needs.changes.outputs.screenshots-passed != 'true' && needs.changes.outputs.screenshots-key != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ci-passed
+          key: ${{ needs.changes.outputs.screenshots-key }}
 
   workflows:
     name: Workflow files (actionlint, zizmor)
@@ -244,9 +325,10 @@ jobs:
       # --offline: audit the files as written; the online audits need a token.
       - run: uv run --no-sync zizmor --offline --min-severity low .github/workflows
 
-  # The one CI check branch protection requires. Path-filtered jobs report as skipped,
-  # and a skipped matrix job is named with its unexpanded expression, so requiring the
-  # individual jobs would leave a required check pending forever on unrelated PRs.
+  # The one CI check branch protection requires. Path-filtered jobs, and slow jobs whose
+  # inputs already passed, report as skipped, and a skipped matrix job is named with its
+  # unexpanded expression, so requiring the individual jobs would leave a required check
+  # pending forever on unrelated PRs.
   result:
     name: CI result
     if: always()
