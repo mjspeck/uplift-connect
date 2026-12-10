@@ -102,7 +102,7 @@ stateDiagram-v2
     Waiting --> [*]: Quit or killed
 ```
 
-A copy that becomes the recorder loads the saved time-at-height clock and starts a segment from the current presence and height. The installed app comes first: it never gives up the lock while it runs, and a development build hands it over when the installed app starts.
+A copy that becomes the recorder loads the saved time-at-height clock and starts a segment from the current presence and height. The recorder saves a heartbeat (`aliveAt`) in the clock every 30 seconds, so a new recorder can tell a recorder that was killed from one that just handed over: a heartbeat at least 15 minutes old, with no absence recorded, counts as a break and restarts the clock ([ADR 0003](adr/0003-dwell-heartbeat-restarts-after-kill.md)). The installed app comes first: it never gives up the lock while it runs, and a development build hands it over when the installed app starts.
 
 Because the kernel releases a `flock` when its process exits, handover doesn't depend on the old recorder exiting cleanly. That matters for development builds launched by coding agents, which can be killed with `SIGKILL` when the agent's session ends.
 
@@ -132,6 +132,7 @@ sequenceDiagram
 - A handover leaves up to two polling intervals (about 4 seconds) unrecorded.
 - A recorder killed without quitting can't close its segment: the row keeps the end time of its last heartbeat, so up to a minute before the kill is lost.
 - A copy that doesn't record reads the time-at-height clock from `UserDefaults`, so its display can lag the recorder's.
+- A clock saved by a build without the heartbeat is continued as saved, even if that build was killed long before. Such a build doesn't refresh the heartbeat either: if it records for 15 minutes or more after a killed recorder without saving the clock, the next recorder restarts the stretch. Rebuild development builds that predate the heartbeat.
 - Two copies of one variant (for example the development builds of two worktrees) don't both receive notifications: a copy launched while another copy of its variant runs shows no height, even after the other quits. Run one development build at a time.
 - A copy that can't open `desk.db` never takes the recorder lock. Restart it after the database is usable again; it does not retry the open on its own.
 - An installed app built before this lock (or a rollback to one) writes usage without checking `tracking.lock`. Install this version before running `app.sh dev`, and stop the development build before rolling the installed app back.

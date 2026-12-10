@@ -72,9 +72,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if tracker.openError == nil {
             role.start()
         }
-        // Keeps the time at height current; refresh() is cheap when the option is off.
+        // Keeps the time at height current and heartbeats aliveAt so a kill without
+        // terminate still leaves a gap the next launch can treat as a break.
         let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refresh() }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.refresh()
+                if self.role.isRecorder {
+                    self.updateDwell { $0.touch(at: .now) }
+                }
+            }
         }
         timer.tolerance = 5
         RunLoop.main.add(timer, forMode: .common)
@@ -96,7 +103,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func startRecording() {
         dwell = Self.loadDwell()?.clamped(to: .now) ?? HeightDwell()
         tracker.clearStaleLiveMarker()
-        updateDwell { $0.setPresent(presence.isPresent, at: .now) }
+        // recoverAfterRelaunch runs before setPresent so a SIGKILL gap restarts the clock
+        // even when awaySince was never written.
+        updateDwell {
+            $0.recoverAfterRelaunch(at: .now)
+            $0.setPresent(presence.isPresent, at: .now)
+        }
         observeHeight()
         tracker.setPresent(presence.isPresent, at: .now)
         tracker.setHeight(controller.liveHeight?.inches)
@@ -248,6 +260,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func updateDwell(_ change: (inout HeightDwell) -> Void) {
         let before = dwell
         change(&dwell)
+        dwell.touch(at: .now)
         if dwell != before, let data = try? JSONEncoder().encode(dwell) {
             AppVariant.defaults.set(data, forKey: Self.dwellKey)
         }
