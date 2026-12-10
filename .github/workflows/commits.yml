@@ -31,9 +31,10 @@ jobs:
         run: |
           # Types and scopes come from the commit-msg hook in .pre-commit-config.yaml:
           # its positional args are the types, and --scopes takes the comma-separated scopes.
+          # Both lists come out empty, and fail the check below, unless a string follows --scopes.
           args=$(yq -o=json '.repos[].hooks[] | select(.id == "conventional-pre-commit").args' .pre-commit-config.yaml)
-          types=$(jq -r 'index("--scopes") as $i | del(.[$i, $i + 1]) | join(",")' <<<"$args")
-          scopes=$(jq -r '.[index("--scopes") + 1]' <<<"$args")
+          types=$(jq -r '(index("--scopes") // empty) as $i | select(.[$i + 1] | type == "string") | del(.[$i, $i + 1]) | join(",")' <<<"$args")
+          scopes=$(jq -r '.[(index("--scopes") // empty) + 1] | strings' <<<"$args")
           for list in "$types" "$scopes"; do
             if ! [[ "$list" =~ ^[a-z]+(,[a-z]+)*$ ]]; then
               echo "::error::Could not read the commit types and scopes from .pre-commit-config.yaml"
