@@ -1,0 +1,17 @@
+# Paradev workspace config: https://docs.paradev.com/setup-teardown-scripts
+# No services, .env, or dev server: the project is a uv-managed Python package
+# plus a SwiftPM app built on demand (`swift build` in macos/).
+
+[install]
+# Workspace-independent: the venv and the pre-commit hook environments.
+run = ["uv sync --locked", "uv run pre-commit install-hooks"]
+
+[setup]
+# Re-sync in case this branch's uv.lock differs from the cached one; a no-op otherwise.
+# Locally, hooks are not installed here: worktrees share the main clone's .git/hooks, and
+# `pre-commit install` would point them at this workspace's .venv, which is deleted on archive.
+run = ["uv sync --locked"]
+
+[setup.cloud]
+# A cloud box is its own clone, so its hooks can use its own .venv.
+run = ["uv sync --locked", "uv run pre-commit install"]
