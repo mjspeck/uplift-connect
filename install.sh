@@ -36,6 +36,13 @@ latest_version() {
     printf '%s\n' "${latest_tag#v}"
 }
 
+cleanup() {
+    rm -rf "${tmp:-}"
+    if [ -n "${lock_dir:-}" ]; then
+        rmdir "$lock_dir" 2>/dev/null || true
+    fi
+}
+
 install_app() {
     zip="Uplift-Connect-$version.zip"
     say "Downloading $zip..."
@@ -51,24 +58,66 @@ install_app() {
         mkdir -p "$app_dir"
     fi
 
-    # Replace a running copy. A quit Apple event would close the current tracking segment
-    # cleanly, but needs the user's Automation consent; SIGTERM loses at most the minute
-    # since the app's last heartbeat.
-    if pgrep -xq "$executable"; then
+    # Only stop the copy we're about to replace. A source build or an app in the other
+    # Applications folder shares the executable name; leave those alone. realpath so the
+    # comparison matches lsof, which resolves /var to /private/var on macOS.
+    dest_bin="$app_dir/$app_name/Contents/MacOS/$executable"
+    if [ -e "$dest_bin" ]; then
+        dest_bin=$(realpath "$dest_bin")
+    fi
+    pids=
+    for pid in $(pgrep -x "$executable" || true); do
+        if lsof -a -p "$pid" -d txt -Fn 2>/dev/null |
+            awk -v dest="$dest_bin" '/^n\// { if (substr($0, 2) == dest) found = 1 } END { exit !found }'; then
+            pids="${pids:+$pids }$pid"
+        fi
+    done
+    if [ -n "$pids" ]; then
+        # A quit Apple event would close the tracking segment cleanly, but needs the user's
+        # Automation consent; SIGTERM loses at most the minute since the last heartbeat.
         say "Quitting the running Uplift Connect..."
-        pkill -x "$executable" || true
+        # Intentional word-splitting of the PID list.
+        # shellcheck disable=SC2086
+        kill $pids 2>/dev/null || true
         waited=0
-        while pgrep -xq "$executable"; do
+        while true; do
+            still=
+            for pid in $pids; do
+                if kill -0 "$pid" 2>/dev/null; then
+                    still=1
+                    break
+                fi
+            done
+            [ -z "$still" ] && break
             if [ "$waited" -ge 10 ]; then
-                die "Uplift Connect is still running; quit it from its menu and run this again"
+                die "Uplift Connect is still running at $app_dir/$app_name; quit it from its menu and run this again"
             fi
             sleep 1
             waited=$((waited + 1))
         done
     fi
 
-    rm -rf "${app_dir:?}/$app_name"
-    mv "$tmp/app/$app_name" "$app_dir/"
+    # Stage next to the destination, move the old bundle aside, then put the new one in
+    # place. If anything fails after the old one is aside, the EXIT trap puts it back.
+    staged="$app_dir/.$app_name.new.$$"
+    old="$app_dir/.$app_name.old.$$"
+    rm -rf "$staged" "$old"
+    mv "$tmp/app/$app_name" "$staged"
+    restore_app() {
+        if [ -d "$old" ] && [ ! -e "$app_dir/$app_name" ]; then
+            mv "$old" "$app_dir/$app_name" || true
+        fi
+        rm -rf "$staged" "$old"
+        cleanup
+    }
+    trap restore_app EXIT
+    if [ -e "$app_dir/$app_name" ]; then
+        mv "$app_dir/$app_name" "$old"
+    fi
+    mv "$staged" "$app_dir/$app_name"
+    rm -rf "$old"
+    trap cleanup EXIT
+
     say "Installed $app_dir/$app_name"
     open "$app_dir/$app_name"
 }
@@ -78,9 +127,14 @@ install_cli() {
         say "Installing uv (https://docs.astral.sh/uv/)..."
         curl -fsSL -o "$tmp/uv-install.sh" https://astral.sh/uv/install.sh ||
             die "could not download the uv installer"
+        # Tell the bootstrap where to put uv so this shell finds it afterward. That also
+        # skips its XDG_DATA_HOME/../bin branch, which our previous PATH guess missed.
+        if [ -z "${UV_INSTALL_DIR:-}" ]; then
+            UV_INSTALL_DIR=${XDG_BIN_HOME:-$HOME/.local/bin}
+        fi
+        export UV_INSTALL_DIR
         sh "$tmp/uv-install.sh"
-        # The uv installer puts its directory on new shells' PATH; this one needs it now.
-        PATH="${UV_INSTALL_DIR:-${XDG_BIN_HOME:-$HOME/.local/bin}}:$PATH"
+        PATH="$UV_INSTALL_DIR:$PATH"
         command -v uv >/dev/null 2>&1 || die "installed uv, but can't find it on PATH"
     fi
 
@@ -110,10 +164,22 @@ main() {
     fi
     printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || die "not a release version: $version"
 
+    # Serialize installs on this Mac. A stale lock (crash) is cleared when its PID is gone.
+    mkdir -p "${HOME}/Library/Caches/uplift-connect"
+    lock_dir=${HOME}/Library/Caches/uplift-connect/install.lock
+    if ! mkdir "$lock_dir" 2>/dev/null; then
+        if [ -f "$lock_dir/pid" ] && kill -0 "$(cat "$lock_dir/pid")" 2>/dev/null; then
+            die "another uplift-connect install is already running"
+        fi
+        rm -rf "$lock_dir"
+        mkdir "$lock_dir" || die "could not take the install lock at $lock_dir"
+    fi
+    echo $$ >"$lock_dir/pid"
+
     # PATH as the user's shells see it, before this script adds uv's directory.
     user_path=$PATH
     tmp=$(mktemp -d)
-    trap 'rm -rf "$tmp"' EXIT
+    trap cleanup EXIT
     trap 'exit 130' INT TERM
 
     say "Installing uplift-connect $version"
