@@ -135,17 +135,25 @@ final class UsageTracker {
                     }
                 }
                 guard closeEnd != nil || open != nil else { return }
-                do {
-                    if let end = closeEnd {
-                        try store.forceCloseOpenSegment(at: end)
-                    } else {
-                        try store.forceCloseOpenSegment(at: .now)
+                // Two attempts cover ~4s of SQLITE_BUSY (busy timeout is 2s). Stay on this
+                // queue so later heartbeats cannot extend the row while the close is pending.
+                var recovered = false
+                for attempt in 1...2 {
+                    do {
+                        try store.forceCloseOpenSegment(at: closeEnd ?? .now)
+                        if let open {
+                            try store.apply([.open(start: open.start, heightIn: open.heightIn)])
+                        }
+                        recovered = true
+                        break
+                    } catch {
+                        log.error(
+                            "Reconciling after a failed write failed (attempt \(attempt)): \(error, privacy: .public)"
+                        )
                     }
-                    if let open {
-                        try store.apply([.open(start: open.start, heightIn: open.heightIn)])
-                    }
-                } catch {
-                    log.error("Reconciling after a failed write failed: \(error, privacy: .public)")
+                }
+                if !recovered {
+                    log.error("Giving up reconciling after a failed write; open row may still be live")
                 }
             }
         }

@@ -67,15 +67,25 @@ public final class UsageStore: @unchecked Sendable {
         try execute("DELETE FROM live")
     }
 
-    /// Closes the open segment at `end` and clears `live`, for recovery after a rolled-back apply.
+    /// Closes the open segment at `end` and clears `live` in one transaction, for recovery after a
+    /// rolled-back apply. Leaves `openRowID` unchanged if the transaction fails.
     public func forceCloseOpenSegment(at end: Date) throws {
-        guard let rowID = openRowID else {
+        let rowID = openRowID
+        try execute("BEGIN IMMEDIATE")
+        do {
+            if let rowID {
+                try execute(
+                    #"UPDATE segments SET "end" = ?1 WHERE id = ?2"#,
+                    .real(end.timeIntervalSince1970), .integer(rowID)
+                )
+            }
             try execute("DELETE FROM live")
-            return
+            try execute("COMMIT")
+            openRowID = nil
+        } catch {
+            try? execute("ROLLBACK")
+            throw error
         }
-        openRowID = nil
-        try execute(#"UPDATE segments SET "end" = ?1 WHERE id = ?2"#, .real(end.timeIntervalSince1970), .integer(rowID))
-        try execute("DELETE FROM live")
     }
 
     deinit {
