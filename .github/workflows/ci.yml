@@ -187,8 +187,9 @@ jobs:
           xcode-version: latest-stable
       - run: swift build
       - run: swift test
-      # No signing identity on the runner, so this exercises the ad-hoc fallback.
-      - run: scripts/build-app.sh
+      # No signing identity on the runner, so this exercises the ad-hoc fallback; --universal
+      # builds the app the way release.yml builds the one install.sh downloads.
+      - run: scripts/build-app.sh --universal
 
   screenshots:
     name: README screenshots
