@@ -9,8 +9,9 @@
 #   curl -fsSL .../install.sh | UPLIFT_VERSION=1.4.0 sh   install that release, not the latest
 #   curl -fsSL .../install.sh | UPLIFT_NO_CLI=1 sh        only the app: no uv, no commands
 #
-# The app goes to /Applications, or to ~/Applications when /Applications isn't writable. The
-# commands are installed with `uv tool install`, after installing uv if it's missing.
+# The app updates an existing install in place (preferring ~/Applications over /Applications).
+# Otherwise it goes to /Applications when writable, else ~/Applications. The commands are
+# installed with `uv tool install`, after installing uv if it's missing.
 #
 # Everything runs from main, called on the last line, so a partial download runs nothing.
 
@@ -130,7 +131,13 @@ install_app() {
     }
     trap restore_app EXIT
     if [ -e "$app_dir/$app_name" ]; then
-        rm -rf "$old"
+        # A leftover root-owned .bak can block rm; park it so the swap can proceed.
+        if [ -e "$old" ] && ! rm -rf "$old" 2>/dev/null; then
+            kept=$app_dir/.$app_name.bak.old.$$
+            mv "$old" "$kept" 2>/dev/null ||
+                die "could not clear previous backup at $old (try: sudo rm -rf \"$old\")"
+            say "warning: could not remove previous app backup; left it at $kept"
+        fi
         mv "$app_dir/$app_name" "$old"
     fi
     mv "$staged" "$app_dir/$app_name"
@@ -139,7 +146,16 @@ install_app() {
     say "Installed $app_dir/$app_name"
     # -n: launch this path even if another same-bundle copy is already running.
     open -n "$app_dir/$app_name"
-    rm -rf "$old"
+    # Renames can succeed against a root-owned bundle while rm fails; don't abort the CLI
+    # step or leave a fixed .bak path that blocks the next run.
+    if [ -e "$old" ] && ! rm -rf "$old" 2>/dev/null; then
+        kept=$app_dir/.$app_name.bak.old.$$
+        if mv "$old" "$kept" 2>/dev/null; then
+            say "warning: could not remove previous app backup; left it at $kept"
+        else
+            say "warning: could not remove previous app backup at $old; continuing"
+        fi
+    fi
 
     # One installed-variant bundle only: remove a leftover copy in the other Applications
     # folder so Bluetooth and Open at Login are not split across two same-id apps.
@@ -149,8 +165,13 @@ install_app() {
         other=/Applications
     fi
     if [ -d "$other/$app_name" ]; then
+        # ~/Applications may be a symlink to /Applications — same bundle, not a duplicate.
+        dest_real=$(realpath "$app_dir/$app_name")
+        other_real=$(realpath "$other/$app_name")
+        if [ "$dest_real" = "$other_real" ]; then
+            :
         # Best-effort: a stuck duplicate must not abort before the CLI step.
-        if ! quit_bin "$other/$app_name/Contents/MacOS/$executable"; then
+        elif ! quit_bin "$other/$app_name/Contents/MacOS/$executable"; then
             say "warning: could not quit $other/$app_name; left it in place and kept $app_dir/$app_name"
         elif rm -rf "${other:?}/$app_name" 2>/dev/null; then
             say "Removed the other copy at $other/$app_name"
@@ -228,9 +249,10 @@ main() {
 
     # PATH as the user's shells see it, before this script adds uv's directory.
     user_path=$PATH
-    tmp=$(mktemp -d)
+    # Register before mktemp so a failed temp dir still releases this run's lock.
     trap cleanup EXIT
     trap 'exit 130' INT TERM
+    tmp=$(mktemp -d)
 
     say "Installing uplift-connect $version"
     install_app

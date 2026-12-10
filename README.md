@@ -41,7 +41,7 @@ Control your **Uplift standing desk from your Mac** over its Bluetooth adapter, 
 curl -fsSL https://raw.githubusercontent.com/mjspeck/uplift-connect/main/install.sh | sh
 ```
 
-This installs the latest release: the menu-bar app in `/Applications` (`~/Applications` if you can't write there), and the `uplift` and `uplift-mcp` commands through [uv](https://docs.astral.sh/uv/), which it installs first if you don't have it. Then it starts the app: click **Allow** when macOS asks for Bluetooth access, then turn on **Open at Login** in the app's menu. Run it again to update; release builds are signed ad hoc, so macOS asks for Bluetooth access again after each update.
+This installs the latest release: the menu-bar app and the `uplift` and `uplift-mcp` commands through [uv](https://docs.astral.sh/uv/), which it installs first if you don't have it. If `~/Applications/Uplift Connect.app` already exists, the installer updates that copy in place (even when `/Applications` is writable); otherwise it installs to `/Applications` when writable, or to `~/Applications`. Then it starts the app: click **Allow** when macOS asks for Bluetooth access, then turn on **Open at Login** in the app's menu. Run it again to update; release builds are signed ad hoc, so macOS asks for Bluetooth access again after each update.
 
 Options go before `sh`: `… | UPLIFT_VERSION=1.4.0 sh` installs that release, and `… | UPLIFT_NO_CLI=1 sh` installs only the app.
 
@@ -67,9 +67,10 @@ uv sync
 uv tool install --editable .   # so `uplift` runs this checkout's code from any directory
 ```
 
-Then build and install the menu-bar app in `~/Applications` so your sitting/standing time gets recorded:
+Then build and install the menu-bar app in `~/Applications` so your sitting/standing time gets recorded. If a release install already lives in `/Applications`, remove or relocate that copy first so Launchpad and Spotlight don't open the older app:
 
 ```sh
+rm -rf "/Applications/Uplift Connect.app"   # or move it aside
 macos/scripts/create-signing-identity.sh   # once: local signing certificate, so macOS remembers Bluetooth access
 macos/scripts/app.sh install
 ```
