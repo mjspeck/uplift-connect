@@ -1,0 +1,63 @@
+name: Bug report
+description: Something doesn't work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. For a security problem, don't use this form: follow [SECURITY.md](https://github.com/mjspeck/uplift-connect/blob/main/SECURITY.md).
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Menu-bar app
+        - CLI (uplift)
+        - History TUI (uplift history)
+        - MCP server (uplift-mcp)
+        - Python API
+        - install.sh
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `uplift status`
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: uplift-connect version
+      description: Shown in the menu-bar app's menu, or by `uv tool list`.
+      placeholder: "1.8.0"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and Mac
+      placeholder: "macOS 27.0, MacBook Pro (M3)"
+  - type: input
+    id: desk
+    attributes:
+      label: Desk and adapter
+      description: Desk model, the name its adapter advertises (`uplift scan`), and whether it displays inches or centimeters.
+      placeholder: "UPLIFT V2, BLE Device 1A2B3C, inches"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or output
+      description: Command output or the menu's status line. Remove anything private.
+      render: text

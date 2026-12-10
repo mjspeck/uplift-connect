@@ -1,0 +1,52 @@
+name: Desk compatibility
+description: Report a desk or Bluetooth adapter that works, doesn't work, or works differently.
+labels: [compatibility]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        uplift-connect is tested with the Lierda `LSD4BT-E95ALSP001` adapter, which advertises as `BLE Device XXXXXX` with service `FE60`, on a desk that displays inches. Reports about other desks and adapters help us support them.
+
+        **Don't run movement commands to test this** unless you're standing by the keypad, which stops the desk.
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      options:
+        - Works
+        - Partly works
+        - Doesn't work
+    validations:
+      required: true
+  - type: input
+    id: desk
+    attributes:
+      label: Desk model
+      placeholder: "UPLIFT V2 Commercial"
+    validations:
+      required: true
+  - type: input
+    id: adapter
+    attributes:
+      label: Adapter name and services
+      description: The name `uplift scan` shows, and its service UUIDs if you know them. If `uplift scan` finds nothing, try a Bluetooth scanner app such as LightBlue, or write `unknown`.
+      placeholder: "BLE Device 1A2B3C, FE60"
+    validations:
+      required: true
+  - type: dropdown
+    id: unit
+    attributes:
+      label: Display unit
+      options:
+        - Inches
+        - Centimeters
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What works and what doesn't
+      description: Height readings, presets, movement, and anything that differs from the README's "Bluetooth protocol" section. Raw notification bytes are very helpful.
+      render: text
+    validations:
+      required: true
