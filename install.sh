@@ -67,49 +67,73 @@ quit_bin() {
     done
 }
 
+# Move a leftover reclaiming/ aside only when it still carries the observed identity; delete
+# the aside only on match. On mismatch, restore — never delete a displaced live claim.
+clear_stale_reclaiming() {
+    claim=$lock_dir/reclaiming
+    [ -d "$claim" ] || return 1
+    reclaimer=$(cat "$claim/pid" 2>/dev/null || true)
+    aside=$lock_dir/.reclaiming.aside.$$
+    if [ -n "$reclaimer" ]; then
+        kill -0 "$reclaimer" 2>/dev/null && return 1
+        [ "$(cat "$claim/pid" 2>/dev/null)" = "$reclaimer" ] || return 1
+        mv "$claim" "$aside" 2>/dev/null || return 1
+        if [ "$(cat "$aside/pid" 2>/dev/null)" = "$reclaimer" ]; then
+            rm -rf "$aside"
+            return 0
+        fi
+        mv "$aside" "$claim" 2>/dev/null || true
+        return 1
+    fi
+    # No reclaimer pid: only age out incomplete claims (crash between mkdir and pid write).
+    now=$(date +%s)
+    mtime=$(stat -f %m "$claim" 2>/dev/null || echo 0)
+    [ $((now - mtime)) -ge 3 ] || return 1
+    mv "$claim" "$aside" 2>/dev/null || return 1
+    if [ ! -f "$aside/pid" ]; then
+        rm -rf "$aside"
+        return 0
+    fi
+    mv "$aside" "$claim" 2>/dev/null || true
+    return 1
+}
+
 # Take ownership of a stale lock without removing lock_dir, so there is never a gap where
-# a third installer can mkdir a new lock. The reclaiming/ child is an exclusive gate; its
-# pid file identifies the active reclaimer so peers never clear a live claim just because
-# the lock pid is still empty. Pass the observed owner PID to reclaim a dead owner; pass
-# nothing to reclaim incomplete initialization (missing or empty pid) after the grace period.
+# a third installer can mkdir a new lock. The reclaiming/ child is an exclusive gate. A
+# private marker file ties this process to the claim inode: if a peer's stale-clear renames
+# us aside, the marker path disappears and we refuse to publish the lock pid or rm the path
+# (which may now be someone else's claim). Pass the observed owner PID to reclaim a dead
+# owner; pass nothing for incomplete init (missing/empty pid) after the grace period.
 reclaim_lock() {
     observed_owner=${1:-}
     claim=$lock_dir/reclaiming
     if ! mkdir "$claim" 2>/dev/null; then
-        # Leftover reclaiming/ from a crashed peer: clear only when that reclaimer is gone
-        # (or never recorded and the claim is older than the init grace period). Never use
-        # an empty lock pid as license to remove someone else's active claim.
-        if [ -d "$claim" ]; then
-            reclaimer=$(cat "$claim/pid" 2>/dev/null || true)
-            if [ -n "$reclaimer" ]; then
-                if ! kill -0 "$reclaimer" 2>/dev/null; then
-                    rm -rf "$claim" 2>/dev/null || true
-                fi
-            else
-                now=$(date +%s)
-                mtime=$(stat -f %m "$claim" 2>/dev/null || echo 0)
-                if [ $((now - mtime)) -ge 3 ]; then
-                    rm -rf "$claim" 2>/dev/null || true
-                fi
-            fi
-        fi
+        clear_stale_reclaiming || true
         return 1
     fi
-    # Identify this reclaimer before touching the lock pid, so concurrent peers see a live claim.
+    # Identify this reclaimer and plant a private marker before touching the lock pid.
+    # If a peer renames this claim aside, $marker disappears and we must not publish or
+    # rm -rf the path (it may already be a different installer's claim).
     echo $$ >"$claim/pid"
+    marker=$claim/marker.$$
+    echo x >"$marker"
     owner_now=$(cat "$lock_dir/pid" 2>/dev/null || true)
     if [ -n "$observed_owner" ]; then
-        if [ "$owner_now" != "$observed_owner" ]; then
-            rm -rf "$claim" 2>/dev/null || true
+        if [ "$owner_now" != "$observed_owner" ] || [ ! -f "$marker" ]; then
+            [ -f "$marker" ] && rm -rf "$claim"
             return 1
         fi
-    elif [ -n "$owner_now" ]; then
-        # Incomplete-init reclaim: abort if a PID appeared since we decided to reclaim.
-        rm -rf "$claim" 2>/dev/null || true
+    elif [ -n "$owner_now" ] || [ ! -f "$marker" ]; then
+        # Incomplete-init reclaim: abort if a PID appeared, or if we were displaced.
+        [ -f "$marker" ] && rm -rf "$claim"
+        return 1
+    fi
+    # Final check: still our claim inode before publishing ownership.
+    if [ ! -f "$marker" ]; then
         return 1
     fi
     echo $$ >"$lock_dir/pid"
-    rm -rf "$claim" 2>/dev/null || true
+    [ -f "$marker" ] && rm -rf "$claim"
     return 0
 }
 
