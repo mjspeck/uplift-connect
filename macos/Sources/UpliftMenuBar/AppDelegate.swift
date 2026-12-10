@@ -10,8 +10,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let controller = DeskController()
     private let presence = PresenceMonitor()
     private let tracker = UsageTracker()
+    /// Whether this copy records usage and the time at height; see `TrackingRole`.
+    private let role = TrackingRole()
     private var statusItem: NSStatusItem?
     private let statusLineItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    /// Says which copy records usage; shown only in a development build or a copy that doesn't record.
+    private let roleItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let todayItem = NSMenuItem(title: "", action: #selector(showHistory), keyEquivalent: "")
     private var historyWindow: NSWindow?
     private let openAtLoginItem = NSMenuItem(title: "Open at Login", action: nil, keyEquivalent: "")
@@ -21,18 +25,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var shownLoginItemMessage: String?
     /// The time at height. Each launch starts from the clock the previous run saved, so
     /// presence events and quitting update it in full before the first height arrives.
+    /// Only the recorder changes and saves it; other copies show the recorder's saved clock.
     private var dwell = AppDelegate.loadDwell()?.clamped(to: .now) ?? HeightDwell()
     private var clockTimer: Timer?
 
     private static let showTimeAtHeightKey = "showTimeAtHeight"
     private var showTimeAtHeight: Bool {
-        get { UserDefaults.standard.bool(forKey: Self.showTimeAtHeightKey) }
-        set { UserDefaults.standard.set(newValue, forKey: Self.showTimeAtHeightKey) }
+        get { AppVariant.defaults.bool(forKey: Self.showTimeAtHeightKey) }
+        set { AppVariant.defaults.set(newValue, forKey: Self.showTimeAtHeightKey) }
     }
 
     private static let dwellKey = "heightDwell"
     private static func loadDwell() -> HeightDwell? {
-        UserDefaults.standard.data(forKey: dwellKey).flatMap { try? JSONDecoder().decode(HeightDwell.self, from: $0) }
+        AppVariant.defaults.data(forKey: dwellKey).flatMap { try? JSONDecoder().decode(HeightDwell.self, from: $0) }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -41,18 +46,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem = item
         controller.onChange = { [weak self] in
             guard let self else { return }
-            self.observeHeight()
+            if self.role.isRecorder {
+                self.observeHeight()
+                self.tracker.setHeight(self.controller.liveHeight?.inches)
+            }
             self.refresh()
-            self.tracker.setHeight(self.controller.liveHeight?.inches)
         }
         presence.onChange = { [weak self] isPresent, time in
             guard let self else { return }
-            self.tracker.setPresent(isPresent, at: time)
-            self.updateDwell { $0.setPresent(isPresent, at: time) }
+            if self.role.isRecorder {
+                self.tracker.setPresent(isPresent, at: time)
+                self.updateDwell { $0.setPresent(isPresent, at: time) }
+            }
+            self.refresh()
+        }
+        role.onChange = { [weak self] isRecorder in
+            guard let self else { return }
+            if isRecorder { self.startRecording() } else { self.tracker.pause() }
             self.refresh()
         }
         presence.start()
         controller.start()
+        role.start()
         // Keeps the time at height current; refresh() is cheap when the option is off.
         let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
@@ -64,10 +79,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        // Quitting starts an absence: if the next launch comes after a break, the clock restarts.
-        updateDwell { $0.setPresent(false, at: .now) }
+        if role.isRecorder {
+            // Quitting starts an absence: if the next launch comes after a break, the clock restarts.
+            updateDwell { $0.setPresent(false, at: .now) }
+        }
         tracker.finish()
+        role.stop()
         controller.shutdown()
+    }
+
+    /// Takes over from the previous recorder: continue its saved clock and record from now on.
+    private func startRecording() {
+        dwell = Self.loadDwell()?.clamped(to: .now) ?? HeightDwell()
+        updateDwell { $0.setPresent(presence.isPresent, at: .now) }
+        observeHeight()
+        tracker.setPresent(presence.isPresent, at: .now)
+        tracker.setHeight(controller.liveHeight?.inches)
     }
 
     // MARK: Menu
@@ -80,6 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // The status line stays enabled (disabled items draw grey and read as broken); with no
         // action, clicking it just closes the menu. The Today line opens the history chart.
         menu.addItem(statusLineItem)
+        menu.addItem(roleItem)
         todayItem.image = NSImage(systemSymbolName: "chart.bar.xaxis", accessibilityDescription: "Show history")
         menu.addItem(todayItem)
         menu.addItem(.separator())
@@ -98,6 +126,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         timeAtHeightItem.action = #selector(toggleTimeAtHeight)
         menu.addItem(timeAtHeightItem)
         menu.addItem(openAtLoginItem)
+        // A development build would point the login item at a bundle that every rebuild replaces.
+        openAtLoginItem.isHidden = AppVariant.isDevelopmentBuild
         menu.addItem(NSMenuItem(title: "Quit Uplift Connect", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
 
         for item in menu.items where item.action != nil && item.action != #selector(NSApplication.terminate(_:)) {
@@ -206,25 +236,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let before = dwell
         change(&dwell)
         if dwell != before, let data = try? JSONEncoder().encode(dwell) {
-            UserDefaults.standard.set(data, forKey: Self.dwellKey)
+            AppVariant.defaults.set(data, forKey: Self.dwellKey)
         }
     }
 
     // MARK: Display
 
     private func refresh() {
+        if !role.isRecorder {
+            dwell = Self.loadDwell()?.clamped(to: .now) ?? HeightDwell()
+        }
         statusLineItem.title = loginItemMessage ?? controller.statusLine
+        roleItem.title = roleLine ?? ""
+        roleItem.isHidden = roleLine == nil
         guard let button = statusItem?.button else { return }
+        let badge = AppVariant.isDevelopmentBuild ? "DEV " : ""
         if let height = controller.height {
             button.image = nil
-            button.title = height.displayString + timeAtHeightSuffix()
+            button.title = badge + height.displayString + timeAtHeightSuffix()
         } else {
             let image = NSImage(systemSymbolName: "arrow.up.and.down", accessibilityDescription: "Desk height unknown")
             image?.isTemplate = true
             button.image = image
-            button.title = ""
+            button.imagePosition = .imageTrailing
+            button.title = badge
         }
         button.toolTip = controller.statusLine
+    }
+
+    private var roleLine: String? {
+        switch (AppVariant.isDevelopmentBuild, role.isRecorder) {
+        case (true, true): "Development build — recording usage"
+        case (true, false): "Development build — another copy records usage"
+        case (false, true): nil
+        case (false, false): "Another copy records usage"
+        }
     }
 
     /// ` · 1h 05m` when the option is on and the time is known.

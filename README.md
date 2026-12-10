@@ -47,13 +47,12 @@ uplift preset 2    # go to keypad preset 2
 
 The commands work from any directory. If `uplift` is not found, run `uv tool update-shell`, then open a new terminal. Update with `uv tool upgrade uplift-connect`. Working on a clone? Install it with `uv tool install --editable .` instead, so `uplift` runs your checkout's code.
 
-Then clone the repo, and build and start the menu-bar app so your sitting/standing time gets recorded:
+Then clone the repo, and build and install the menu-bar app in `~/Applications` so your sitting/standing time gets recorded:
 
 ```sh
 git clone git@github.com:mjspeck/uplift-connect.git && cd uplift-connect
 macos/scripts/create-signing-identity.sh   # once: local signing certificate, so macOS remembers Bluetooth access
-macos/scripts/build-app.sh
-open "macos/build/Uplift Connect.app"
+macos/scripts/app.sh install
 ```
 
 Click **Allow** when macOS asks for Bluetooth access, then turn on **Open at Login** in the app's menu.
@@ -65,12 +64,13 @@ The status item shows the desk height (e.g. `41.4″`), and optionally how long 
 | Item                                        | What it does                                                                                                                                                                                              |
 | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Height · connection status                  | Live height and Bluetooth state                                                                                                                                                                           |
+| Development build — …                       | Only in the development build, or a copy that doesn't record usage: which copy records (see [Running a development build](#running-a-development-build))                                                  |
 | **Today: Sitting 3h 12m · Standing 1h 05m** | Click to open the history chart                                                                                                                                                                           |
 | Preset 1–4                                  | Same as the keypad's memory buttons (shortcuts `1`–`4` while the menu is open)                                                                                                                            |
 | Nudge Up / Nudge Down                       | One ~1.3″ step (`k` / `j`)                                                                                                                                                                                |
 | Stop                                        | Halt any movement (`.`)                                                                                                                                                                                   |
 | Show Time at Height                         | Add the time at the current height to the menu bar. It restarts when the desk moves or when you come back from a break of 15 minutes or more (screen locked, Mac asleep, or idle); it survives relaunches |
-| Open at Login                               | Start the app when you log in, so tracking never misses a day                                                                                                                                             |
+| Open at Login                               | Start the app when you log in, so tracking never misses a day. Not in the development build                                                                                                               |
 
 The **history window** charts sitting vs standing time hour by hour for today, or per day for the last 7, 30, or 90 days, a year, or any custom date range, with totals, standing share, and average standing time per tracked day. Ranges longer than about three months are shown per week.
 
@@ -166,6 +166,20 @@ The README screenshots are drawn by the real history window and `uplift history`
 
 Commits and pull request titles follow [Conventional Commits](https://www.conventionalcommits.org/). Changes reach `main` through pull requests, and merging requires the CI, Conventional Commits, security, CodeQL, and dependency review checks to pass. See [SECURITY.md](SECURITY.md) to report a vulnerability.
 
+[`docs/architecture.md`](docs/architecture.md) describes how the pieces fit together, and [`docs/adr/`](docs/adr/) records the decisions behind them.
+
+### Running a development build
+
+The development build of the menu-bar app, `macos/build/Uplift Connect Dev.app`, has its own bundle identifier (`com.mattspeck.uplift-connect.dev`), so it runs next to the installed app. Both connect to the desk and show an icon; the development build's reads `DEV`, and macOS asks once for its Bluetooth access. The installed app keeps recording usage while it runs, and the development build takes over only while the installed app isn't running, including after the installed app crashes or is killed. Run one development build at a time: a second one gets no height from the desk.
+
+```sh
+macos/scripts/app.sh dev       # rebuild and relaunch the development build
+macos/scripts/app.sh stop      # quit the development build
+macos/scripts/app.sh install   # build, then replace and relaunch the installed app
+```
+
+Each command quits only the variant it replaces. [ADR 0002](docs/adr/0002-lock-elected-usage-recorder.md) explains the design.
+
 ### Versions and releases
 
 The Python package and the macOS app share one [semantic version](https://semver.org/), taken from the latest `vX.Y.Z` git tag. Nobody bumps it by hand: when commits merge to `main`, the release workflow works out the bump from the commits merged since the last tag:
@@ -185,6 +199,7 @@ Between releases, a checkout reports the last release plus the commits since, e.
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `src/uplift_connect/` | Python package: `protocol.py` (wire format), `desk.py` (API), `usage.py` (reports), `cli.py`, `history_tui.py`, `mcp_server.py` |
 | `macos/`              | SwiftPM package: `UpliftProtocol`, `UpliftTracking` (SQLite log), `UpliftHistory` (history window), `UpliftMenuBar` (the app)   |
+| `docs/`               | [Architecture](docs/architecture.md) and [architecture decision records](docs/adr/)                                             |
 
 <details>
 <summary>Bluetooth protocol</summary>

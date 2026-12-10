@@ -46,12 +46,18 @@ final class UsageTracker {
         record(writer.setHeight(heightIn, at: .now))
     }
 
-    /// Closes the open segment and waits for all writes to land; call when quitting.
+    /// Closes the open segment and waits for the write to land. A segment opens again once
+    /// presence and height are both reported again.
+    func pause() {
+        record(writer.close(at: .now))
+        queue.sync {}
+    }
+
+    /// Stops the heartbeat, closes the open segment, and waits for all writes; call when quitting.
     func finish() {
         heartbeatTimer?.invalidate()
         heartbeatTimer = nil
-        record(writer.close(at: .now))
-        queue.sync {}
+        pause()
     }
 
     /// Sitting/standing time since local midnight, counting the open segment up to now.

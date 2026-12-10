@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # Builds the menu-bar app and assembles a signed bundle at macos/build/Uplift Connect.app.
+# With --dev, builds the development variant instead: macos/build/Uplift Connect Dev.app, bundle
+# identifier com.mattspeck.uplift-connect.dev, which can run next to the installed app (see
+# docs/adr/0002-lock-elected-usage-recorder.md).
 # Signs with the "Uplift Connect Local Signing" identity (see create-signing-identity.sh) when it exists,
 # so macOS keeps the app's Bluetooth permission across rebuilds; otherwise signs ad-hoc.
 set -euo pipefail
@@ -7,7 +10,20 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 product=UpliftMenuBar
-app="build/Uplift Connect.app"
+name="Uplift Connect"
+bundle_id=com.mattspeck.uplift-connect
+case ${1:-} in
+"") ;;
+--dev)
+    name="Uplift Connect Dev"
+    bundle_id+=.dev
+    ;;
+*)
+    echo "usage: build-app.sh [--dev]" >&2
+    exit 2
+    ;;
+esac
+app="build/$name.app"
 
 # Keep LSMinimumSystemVersion in sync with `platforms: [.macOS(.vNN)]` in Package.swift.
 min_macos=$(sed -nE 's/.*\.macOS\(\.v([0-9]+)(_([0-9]+))?\).*/\1.\3/p' Package.swift | head -n1)
@@ -43,15 +59,15 @@ cat > "$app/Contents/Info.plist" <<EOF
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>Uplift Connect</string>
+	<string>$name</string>
 	<key>CFBundleExecutable</key>
 	<string>$product</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.mattspeck.uplift-connect</string>
+	<string>$bundle_id</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Uplift Connect</string>
+	<string>$name</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
