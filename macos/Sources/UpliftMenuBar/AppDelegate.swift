@@ -95,6 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Takes over from the previous recorder: continue its saved clock and record from now on.
     private func startRecording() {
         dwell = Self.loadDwell()?.clamped(to: .now) ?? HeightDwell()
+        tracker.clearStaleLiveMarker()
         updateDwell { $0.setPresent(presence.isPresent, at: .now) }
         observeHeight()
         tracker.setPresent(presence.isPresent, at: .now)
@@ -184,7 +185,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let tracker = tracker
         let view = HistoryView(
             loadDays: { start, end in try tracker.dailyUsage(from: start, through: end) },
-            loadHours: { day in try tracker.hourlyUsage(on: day) }
+            loadHours: { day in try tracker.hourlyUsage(on: day) },
+            loadTimeline: { start, end in try tracker.timeline(from: start, through: end) }
         )
         let window = historyWindow ?? {
             let window = NSWindow(

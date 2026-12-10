@@ -53,6 +53,7 @@ public struct SegmentWriter: Sendable {
         openSegment == nil ? [] : [.extend(end: now)]
     }
 
+
     /// Recording stops (the app quits or another copy takes over): close the open segment and
     /// forget presence and height, so a segment opens again only once both are reported again.
     public mutating func close(at now: Date) -> [Action] {

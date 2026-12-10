@@ -37,7 +37,7 @@ final class RenderWindow: NSWindow {
 
 MainActor.assumeIsolated {
     let size = NSSize(width: 720, height: 480)
-    let view = HistoryView(loadDays: { _, _ in week }, loadHours: { _ in [] })
+    let view = HistoryView(loadDays: { _, _ in week }, loadHours: { _ in [] }, loadTimeline: { _, _ in [] })
         .frame(width: size.width, height: size.height)
         .background(Color.white)
         .environment(\.colorScheme, .light)

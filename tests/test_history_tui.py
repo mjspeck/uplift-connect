@@ -3,14 +3,21 @@ import sqlite3
 from contextlib import closing
 from datetime import date, datetime, timedelta
 
-from uplift_connect.history_tui import HistoryApp, _hour_labels
-from uplift_connect.usage import HourUsage
+from textual_plotext import PlotextPlot
+
+from uplift_connect.history_tui import HistoryApp, TimelineChart, _hour_labels, timeline_cells
+from uplift_connect.usage import HourUsage, TimelineSpan
 
 
-def test_refreshing_today_after_midnight_shows_the_new_day(tmp_path):
+def empty_log(tmp_path):
     db = tmp_path / "desk.db"
     with closing(sqlite3.connect(db)) as con, con:
         con.execute('CREATE TABLE segments (id INTEGER PRIMARY KEY, start REAL, "end" REAL, height_in REAL)')
+    return db
+
+
+def test_refreshing_today_after_midnight_shows_the_new_day(tmp_path):
+    db = empty_log(tmp_path)
 
     async def today_after_refresh() -> tuple[date, date]:
         app = HistoryApp(db_path=db, today=date(2026, 12, 8))
@@ -33,3 +40,52 @@ def test_hour_labels_show_minutes_only_when_an_hour_starts_off_the_hour():
     # After a half-hour rollback (Lord Howe Island), later buckets start at :30.
     half = hours_starting(datetime(2026, 4, 5, 1), datetime(2026, 4, 5, 1, 30), datetime(2026, 4, 5, 2, 30))
     assert _hour_labels(half) == ["01:00", "01:30", "02:30"]
+
+
+def span(start_hours: float, end_hours: float, standing: bool) -> TimelineSpan:
+    return TimelineSpan(timedelta(hours=start_hours), timedelta(hours=end_hours), 41.4 if standing else 27.5, standing)
+
+
+def test_timeline_cells_take_the_posture_with_more_time():
+    # 24 cells of an hour: sit 1:00-2:40, stand 2:40-3:00, then 10 seconds standing at 5:00.
+    spans = [span(1, 2 + 2 / 3, False), span(2 + 2 / 3, 3, True), span(5, 5 + 10 / 3600, True)]
+    cells = timeline_cells(spans, 24)
+    assert cells[:6] == [None, False, False, None, None, True]  # the 10-second span still shows
+    assert cells[6:] == [None] * 18
+
+
+def test_timeline_cells_end_a_span_at_midnight_in_the_last_cell():
+    assert timeline_cells([span(23.5, 24, True)], 96)[-3:] == [None, True, True]
+
+
+def test_toggle_shows_the_timeline_up_to_31_days(tmp_path):
+    db = empty_log(tmp_path)
+
+    async def shown_after(*keys: str) -> tuple[bool, bool]:
+        app = HistoryApp(db_path=db, today=date(2026, 12, 8))
+        async with app.run_test() as pilot:
+            await pilot.press(*keys)
+            return app.query_one("#timeline-box").display, app.query_one(PlotextPlot).display
+
+    assert asyncio.run(shown_after()) == (False, True)
+    assert asyncio.run(shown_after("v")) == (True, False)
+    assert asyncio.run(shown_after("v", "t")) == (True, False)
+    assert asyncio.run(shown_after("v", "2")) == (True, False)
+    assert asyncio.run(shown_after("v", "3")) == (False, True)  # 90 days fall back to totals
+    assert asyncio.run(shown_after("v", "v")) == (False, True)
+
+
+def test_reload_error_clears_a_previous_timeline(tmp_path):
+    db = empty_log(tmp_path)
+
+    async def timeline_days_after_missing_log() -> list:
+        app = HistoryApp(db_path=db, today=date(2026, 12, 8))
+        async with app.run_test() as pilot:
+            await pilot.press("v")
+            chart = app.query_one(TimelineChart)
+            assert chart.days  # empty log still yields one row per day
+            app.db_path = tmp_path / "missing.db"
+            await pilot.press("r")
+            return chart.days
+
+    assert asyncio.run(timeline_days_after_missing_log()) == []

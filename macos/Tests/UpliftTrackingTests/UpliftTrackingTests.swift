@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import Testing
 import UpliftTracking
 
@@ -149,5 +150,103 @@ private func t(_ seconds: TimeInterval) -> Date { Date(timeIntervalSince1970: 1_
         #expect(try reopened.segments(overlapping: DateInterval(start: t(0), end: t(60))) == [
             Segment(start: t(0), end: t(50), heightIn: 30),
         ])
+    }
+
+
+    @Test func clearsALeftoverLiveRowWhenAsked() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "uplift-stale-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appending(path: "desk.db")
+        do {
+            let store = try UsageStore(url: url)
+            try store.apply([.open(start: t(0), heightIn: 30), .extend(end: t(60))])
+        }
+        // A follower reopening the store must leave the marker; only the recorder clears it.
+        let reopened = try UsageStore(url: url)
+        #expect(try liveRow(at: url)?.0 == 1)
+        try reopened.clearStaleLiveMarker()
+        #expect(try liveRow(at: url) == nil)
+    }
+
+    @Test func forceCloseOpenSegmentEndsTheOpenRow() throws {
+        let store = try UsageStore(url: nil)
+        try store.apply([.open(start: t(0), heightIn: 30), .extend(end: t(60))])
+        try store.forceCloseOpenSegment(at: t(90))
+        let segments = try store.segments(overlapping: DateInterval(start: t(0), end: t(120)))
+        #expect(segments == [Segment(start: t(0), end: t(90), heightIn: 30)])
+    }
+
+    @Test func forgetOpenSegmentClearsLiveWithoutRewritingEnd() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "uplift-forget-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appending(path: "desk.db")
+        let store = try UsageStore(url: url)
+        try store.apply([.open(start: t(0), heightIn: 30), .extend(end: t(60))])
+        try store.forgetOpenSegment()
+        #expect(try liveRow(at: url) == nil)
+        // End stays at the last extend; a later apply must open a new row, not extend the old one.
+        try store.apply([.extend(end: t(90))])
+        let segments = try store.segments(overlapping: DateInterval(start: t(0), end: t(120)))
+        #expect(segments == [Segment(start: t(0), end: t(60), heightIn: 30)])
+        try store.apply([.open(start: t(100), heightIn: 40), .extend(end: t(110))])
+        let afterOpen = try store.segments(overlapping: DateInterval(start: t(0), end: t(120)))
+        #expect(afterOpen == [
+            Segment(start: t(0), end: t(60), heightIn: 30),
+            Segment(start: t(100), end: t(110), heightIn: 40, isOpen: true),
+        ])
+    }
+
+    @Test func forgetOpenSegmentWithoutOwnershipLeavesAnotherRecordersLive() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "uplift-forget-follower-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appending(path: "desk.db")
+        do {
+            let recorder = try UsageStore(url: url)
+            try recorder.apply([.open(start: t(0), heightIn: 30), .extend(end: t(60))])
+        }
+        // Follower reopen has no openRowID; quitting must not clear the active marker.
+        let follower = try UsageStore(url: url)
+        #expect(try liveRow(at: url)?.0 == 1)
+        try follower.forgetOpenSegment()
+        #expect(try liveRow(at: url)?.0 == 1)
+        #expect(try liveRow(at: url)?.1 == t(60).timeIntervalSince1970)
+    }
+
+    @Test func writesAndClearsTheLiveRowForCrossProcessReaders() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "uplift-live-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appending(path: "desk.db")
+        let store = try UsageStore(url: url)
+        try store.apply([.open(start: t(0), heightIn: 30)])
+        let opened = try liveRow(at: url)
+        #expect(opened?.0 == 1)
+        #expect(opened?.1 == t(0).timeIntervalSince1970)
+        try store.apply([.extend(end: t(60))])
+        let extended = try liveRow(at: url)
+        #expect(extended?.0 == 1)
+        #expect(extended?.1 == t(60).timeIntervalSince1970)
+        try store.apply([.close(end: t(90))])
+        #expect(try liveRow(at: url) == nil)
+    }
+}
+
+private func liveRow(at url: URL) throws -> (Int64, Double)? {
+    var db: OpaquePointer?
+    defer { sqlite3_close(db) }
+    guard sqlite3_open_v2(url.path(percentEncoded: false), &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
+        throw UsageStoreError(description: "open failed")
+    }
+    var statement: OpaquePointer?
+    defer { sqlite3_finalize(statement) }
+    guard sqlite3_prepare_v2(db, "SELECT segment_id, heartbeat FROM live WHERE id = 1", -1, &statement, nil) == SQLITE_OK else {
+        throw UsageStoreError(description: "prepare failed")
+    }
+    switch sqlite3_step(statement) {
+    case SQLITE_ROW:
+        return (sqlite3_column_int64(statement, 0), sqlite3_column_double(statement, 1))
+    case SQLITE_DONE:
+        return nil
+    default:
+        throw UsageStoreError(description: "step failed")
     }
 }

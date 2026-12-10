@@ -50,24 +50,70 @@ public final class UsageStore: @unchecked Sendable {
             )
             """)
         try execute("CREATE INDEX IF NOT EXISTS segments_start ON segments(start)")
+        // Cross-process readers (Python) treat the pointed-at segment as open while this row's
+        // heartbeat is fresh; cleared on close. Stale rows mean the writer died.
+        try execute("""
+            CREATE TABLE IF NOT EXISTS live (
+              id INTEGER PRIMARY KEY CHECK (id = 1),
+              segment_id INTEGER NOT NULL,
+              heartbeat REAL NOT NULL
+            )
+            """)
+    }
+
+    /// Drops a `live` marker left by a crashed previous recorder. Call only after acquiring the
+    /// exclusive recorder role so a follower opening the store cannot clear the active marker.
+    public func clearStaleLiveMarker() throws {
+        try execute("DELETE FROM live")
+    }
+
+    /// Forgets the open row for local readers without rewriting its end (recorder handoff).
+    /// No-ops when this instance owns no open row, so a follower quit cannot clear the
+    /// active recorder's shared `live` marker. When owned, deletes only that segment's marker.
+    public func forgetOpenSegment() throws {
+        guard let rowID = openRowID else { return }
+        openRowID = nil
+        try execute("DELETE FROM live WHERE segment_id = ?1", .integer(rowID))
+    }
+
+    /// Closes the open segment at `end` and clears `live` in one transaction, for recovery after a
+    /// rolled-back apply. Leaves `openRowID` unchanged if the transaction fails.
+    public func forceCloseOpenSegment(at end: Date) throws {
+        let rowID = openRowID
+        try execute("BEGIN IMMEDIATE")
+        do {
+            if let rowID {
+                try execute(
+                    #"UPDATE segments SET "end" = ?1 WHERE id = ?2"#,
+                    .real(end.timeIntervalSince1970), .integer(rowID)
+                )
+            }
+            try execute("DELETE FROM live")
+            try execute("COMMIT")
+            openRowID = nil
+        } catch {
+            try? execute("ROLLBACK")
+            throw error
+        }
     }
 
     deinit {
         sqlite3_close(db)
     }
 
-    /// Performs `SegmentWriter` actions; several actions commit together.
+    /// Performs `SegmentWriter` actions in one transaction (segment + live row stay in sync).
     public func apply(_ actions: [SegmentWriter.Action]) throws {
         guard !actions.isEmpty else { return }
-        let batched = actions.count > 1
-        if batched { try execute("BEGIN IMMEDIATE") }
+        let previousOpen = openRowID
+        try execute("BEGIN IMMEDIATE")
         do {
             for action in actions {
                 try apply(action)
             }
-            if batched { try execute("COMMIT") }
+            try execute("COMMIT")
         } catch {
-            if batched { try? execute("ROLLBACK") }
+            try? execute("ROLLBACK")
+            openRowID = previousOpen
             throw error
         }
     }
@@ -77,17 +123,28 @@ public final class UsageStore: @unchecked Sendable {
         case .open(let start, let heightIn):
             let time = start.timeIntervalSince1970
             try execute(#"INSERT INTO segments (start, "end", height_in) VALUES (?1, ?1, ?2)"#, .real(time), .real(heightIn))
-            openRowID = sqlite3_last_insert_rowid(db)
+            let rowID = sqlite3_last_insert_rowid(db)
+            openRowID = rowID
+            try execute(
+                "INSERT OR REPLACE INTO live (id, segment_id, heartbeat) VALUES (1, ?1, ?2)",
+                .integer(rowID), .real(time)
+            )
         case .setHeight(let heightIn):
             guard let openRowID else { return }
             try execute("UPDATE segments SET height_in = ?1 WHERE id = ?2", .real(heightIn), .integer(openRowID))
         case .extend(let end):
             guard let openRowID else { return }
-            try execute(#"UPDATE segments SET "end" = ?1 WHERE id = ?2"#, .real(end.timeIntervalSince1970), .integer(openRowID))
+            let time = end.timeIntervalSince1970
+            try execute(#"UPDATE segments SET "end" = ?1 WHERE id = ?2"#, .real(time), .integer(openRowID))
+            try execute(
+                "INSERT OR REPLACE INTO live (id, segment_id, heartbeat) VALUES (1, ?1, ?2)",
+                .integer(openRowID), .real(time)
+            )
         case .close(let end):
             guard let rowID = openRowID else { return }
             openRowID = nil
             try execute(#"UPDATE segments SET "end" = ?1 WHERE id = ?2"#, .real(end.timeIntervalSince1970), .integer(rowID))
+            try execute("DELETE FROM live")
         }
     }
 

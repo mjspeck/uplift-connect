@@ -74,6 +74,8 @@ The status item shows the desk height (e.g. `41.4″`), and optionally how long 
 
 The **history window** charts sitting vs standing time hour by hour for today, or per day for the last 7, 30, or 90 days, a year, or any custom date range, with totals, standing share, and average standing time per tracked day. Ranges longer than about three months are shown per week.
 
+Switch **Totals | Timeline** to see _when_ you sat and stood instead: one row per day on a 00:00–24:00 axis, with a blue block for each stretch of sitting, a green one for standing, and blank space while you were away. Hover over a block for its start, end, duration, and height. Spans across midnight continue on the next day's row, and daylight-saving days stay on the clock: a skipped hour stays blank, and a repeated hour is drawn twice over the same stretch. The timeline covers ranges of up to 31 days; longer ranges show totals. The window remembers the choice.
+
 ## Command line
 
 ```sh
@@ -87,7 +89,7 @@ uplift history              # interactive sitting/standing chart
 uplift report --days 7      # the same totals as a plain table
 ```
 
-In `uplift history`, press `t` for today (hour by hour), `1`–`4` for 7 days / 30 days / 90 days / 1 year, `c` to type a custom `YYYY-MM-DD` range (Enter to apply, Esc to close), `r` to refresh, and `q` to quit.
+In `uplift history`, press `t` for today (hour by hour), `1`–`4` for 7 days / 30 days / 90 days / 1 year, `c` to type a custom `YYYY-MM-DD` range (Enter to apply, Esc to close), `v` to switch between totals and the timeline (up to 31 days, one row per day, one column per few minutes), `r` to refresh, and `q` to quit.
 
 Global options go before the command, e.g. `uplift --timeout 5 status`. With more than one desk nearby, set `UPLIFT_DESK_ADDRESS` to the address `uplift scan` prints (on macOS this is a Bluetooth UUID, not a MAC address).
 
@@ -132,7 +134,7 @@ async def main():
 asyncio.run(main())
 ```
 
-Usage data: `uplift_connect.usage.daily_usage(days=7)` and `usage_between(first, last)` return per-day `sitting` / `standing` durations.
+Usage data: `uplift_connect.usage.daily_usage(days=7)` and `usage_between(first, last)` return per-day `sitting` / `standing` durations; `timeline(first, last)` returns each day's spans, placed on the clock.
 
 ## How tracking works
 
