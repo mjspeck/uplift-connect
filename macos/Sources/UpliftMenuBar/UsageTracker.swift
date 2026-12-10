@@ -119,24 +119,33 @@ final class UsageTracker {
                 try store.apply(actions)
             } catch {
                 log.error("Usage write failed: \(error, privacy: .public)")
-                // A rolled-back close/open leaves the store on the previous open row while the
-                // writer has already moved. Detach that row and reopen from current inputs so
-                // heartbeats cannot extend the wrong posture; a failed absence close stays closed.
-                let needsReconcile = actions.contains {
-                    switch $0 {
-                    case .close, .open: true
-                    default: false
+                // Rollbacks restore the previous open row. Finish any close and re-apply any open
+                // on this same serial queue before later heartbeats or transitions run, so the
+                // store matches the writer the MainActor already advanced.
+                var closeEnd: Date?
+                var open: (start: Date, heightIn: Double)?
+                for action in actions {
+                    switch action {
+                    case .close(let end):
+                        closeEnd = end
+                    case .open(let start, let heightIn):
+                        open = (start, heightIn)
+                    default:
+                        break
                     }
                 }
-                guard needsReconcile else { return }
+                guard closeEnd != nil || open != nil else { return }
                 do {
-                    try store.detachOpenSegment()
+                    if let end = closeEnd {
+                        try store.forceCloseOpenSegment(at: end)
+                    } else {
+                        try store.forceCloseOpenSegment(at: .now)
+                    }
+                    if let open {
+                        try store.apply([.open(start: open.start, heightIn: open.heightIn)])
+                    }
                 } catch {
-                    log.error("Detaching open segment failed: \(error, privacy: .public)")
-                }
-                DispatchQueue.main.async {
-                    self.writer.discardOpenSegment()
-                    self.record(self.writer.reopenIfNeeded(at: .now))
+                    log.error("Reconciling after a failed write failed: \(error, privacy: .public)")
                 }
             }
         }

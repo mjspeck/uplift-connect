@@ -67,10 +67,14 @@ public final class UsageStore: @unchecked Sendable {
         try execute("DELETE FROM live")
     }
 
-    /// Forgets the open row without changing its stored end, so readers stop counting it through
-    /// `now` after a failed write left the in-memory writer and the store disagreeing.
-    public func detachOpenSegment() throws {
+    /// Closes the open segment at `end` and clears `live`, for recovery after a rolled-back apply.
+    public func forceCloseOpenSegment(at end: Date) throws {
+        guard let rowID = openRowID else {
+            try execute("DELETE FROM live")
+            return
+        }
         openRowID = nil
+        try execute(#"UPDATE segments SET "end" = ?1 WHERE id = ?2"#, .real(end.timeIntervalSince1970), .integer(rowID))
         try execute("DELETE FROM live")
     }
 
