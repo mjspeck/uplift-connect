@@ -1,3 +1,5 @@
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/app-icon-dark.png"><img src="docs/app-icon-light.png" alt="Uplift Connect app icon" width="128" height="128"></picture></p>
+
 # uplift-connect
 
 [![CI](https://github.com/mjspeck/uplift-connect/actions/workflows/ci.yml/badge.svg)](https://github.com/mjspeck/uplift-connect/actions/workflows/ci.yml)
@@ -33,7 +35,7 @@ Control your **Uplift standing desk from your Mac** over its Bluetooth adapter, 
 
 - An Uplift desk with the **Uplift Bluetooth adapter** (it advertises as `BLE Device XXXXXX`; GATT service `FE60`)
 - macOS 14 or later with Bluetooth on
-- To build from source: [uv](https://docs.astral.sh/uv/) for the Python tools; Xcode (or the Swift 6 toolchain) for the menu-bar app
+- To build from source: [uv](https://docs.astral.sh/uv/) for the Python tools; Xcode 26 or later for the menu-bar app (its icon is compiled by Xcode's `actool`, which the Command Line Tools don't include)
 
 ## Install
 
@@ -184,6 +186,7 @@ uv run pytest                          # Python tests
 uv run pre-commit run --all-files      # every check CI's lint job runs
 (cd macos && swift test)               # Swift tests
 scripts/screenshots/render.sh          # preview the README screenshots (macOS)
+macos/scripts/render-icon.sh           # re-render the README's app icons after editing macos/Resources/AppIcon.icon
 ```
 
 The README screenshots are drawn by the real history window and `uplift history` from fixed sample data. CI's `README screenshots` job renders them on a pinned macOS runner, fails when the committed ones are out of date, and uploads its renders as the run's `screenshots` artifact. After a UI change, push, then run `scripts/screenshots/fetch.sh` to copy CI's renders into `docs/` and commit them. A local render is only a preview, because other macOS versions draw controls differently.

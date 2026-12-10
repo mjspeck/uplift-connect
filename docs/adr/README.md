@@ -7,3 +7,4 @@ Each file records one architecture decision: the context, the decision, the alte
 | [0001](0001-record-architecture-decisions.md)       | Record architecture decisions                                                                             | Accepted |
 | [0002](0002-lock-elected-usage-recorder.md)         | The installed app and a development build run side by side; a file lock elects the one that records usage | Accepted |
 | [0003](0003-dwell-heartbeat-restarts-after-kill.md) | A heartbeat in the saved time-at-height clock makes a killed recorder's downtime a break                  | Accepted |
+| [0004](0004-icon-composer-app-icon.md)              | The app icon is an Icon Composer document that build-app.sh compiles with actool                          | Accepted |

@@ -6,6 +6,7 @@
 # Signs with the "Uplift Connect Local Signing" identity (see create-signing-identity.sh) when it exists,
 # so macOS keeps the app's Bluetooth permission across rebuilds; otherwise signs ad-hoc.
 # --universal builds for both Apple silicon and Intel Macs, as release.yml does for the published app.
+# Needs Xcode 26 or later: its actool compiles the app icon, an Icon Composer document (Resources/AppIcon.icon).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -13,12 +14,14 @@ cd "$(dirname "$0")/.."
 product=UpliftMenuBar
 name="Uplift Connect"
 bundle_id=com.mattspeck.uplift-connect
+dev=false
 swift_args=(-c release)
 for arg in "$@"; do
     case $arg in
         --dev)
             name="Uplift Connect Dev"
             bundle_id=com.mattspeck.uplift-connect.dev
+            dev=true
             ;;
         --universal) swift_args+=(--arch arm64 --arch x86_64) ;;
         *)
@@ -35,6 +38,14 @@ min_macos=${min_macos%.}
 [[ -n $min_macos ]] || { echo "could not read macOS platform from Package.swift" >&2; exit 1; }
 [[ $min_macos == *.* ]] || min_macos+=".0"
 
+# The app icon is an Icon Composer document, which only actool 26 or later compiles. The
+# Command Line Tools have no actool, so building the app needs Xcode itself.
+actool_major=$(xcrun actool --version 2>/dev/null | sed -nE 's:.*<string>([0-9]+)\.[0-9.]*</string>.*:\1:p' | head -n1 || true)
+if [[ -z $actool_major || $actool_major -lt 26 ]]; then
+    echo "building the app needs Xcode 26 or later (actool ${actool_major:-not found}); install it and run \`sudo xcode-select -s /Applications/Xcode.app\`" >&2
+    exit 1
+fi
+
 # The app and the Python package share one version: the latest vX.Y.Z release tag, which
 # release.yml creates when releasable commits merge to main. SETUPTOOLS_SCM_PRETEND_VERSION
 # overrides it, as it does for the Python build: for a release built before its tag exists,
@@ -48,12 +59,38 @@ else
 fi
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "version $version is not X.Y.Z" >&2; exit 1; }
 
+# The app icon: Assets.car holds the light, dark, tinted, and clear icons macOS 26 and later
+# draw; AppIcon.icns is the flat icon earlier versions show. The development build's icon is
+# the same document with Resources/DevBadge's orange DEV corner ribbon in front. It is compiled
+# into a temporary directory before the old bundle is removed, so a failure here leaves that
+# bundle intact, and each run has its own, so builds of both variants can run at once.
+icon_dir=$(mktemp -d "${TMPDIR:-/tmp}/uplift-connect-icon.XXXXXX")
+trap 'rm -rf "$icon_dir"' EXIT
+mkdir "$icon_dir/compiled"
+icon=Resources/AppIcon.icon
+if [[ $dev == true ]]; then
+    icon=$icon_dir/AppIcon.icon
+    cp -R Resources/AppIcon.icon "$icon"
+    cp Resources/DevBadge/*.svg "$icon/Assets/"
+    plutil -insert groups.0 -json "$(cat Resources/DevBadge/group.json)" "$icon/icon.json"
+fi
+if ! actool_log=$(xcrun actool "$icon" --compile "$icon_dir/compiled" --app-icon AppIcon \
+    --include-all-app-icons --enable-on-demand-resources NO --development-region en \
+    --target-device mac --platform macosx --minimum-deployment-target "$min_macos" \
+    --output-partial-info-plist "$icon_dir/partial.plist" 2>&1) ||
+    [[ ! -f $icon_dir/compiled/Assets.car || ! -f $icon_dir/compiled/AppIcon.icns ]]; then
+    printf '%s\n' "$actool_log" >&2
+    echo "actool could not compile $icon" >&2
+    exit 1
+fi
+
 swift build "${swift_args[@]}" --product "$product"
 bin_dir=$(swift build "${swift_args[@]}" --show-bin-path)
 
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin_dir/$product" "$app/Contents/MacOS/$product"
+cp "$icon_dir/compiled/Assets.car" "$icon_dir/compiled/AppIcon.icns" "$app/Contents/Resources/"
 
 cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -66,6 +103,10 @@ cat > "$app/Contents/Info.plist" <<EOF
 	<string>$name</string>
 	<key>CFBundleExecutable</key>
 	<string>$product</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIconName</key>
+	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>$bundle_id</string>
 	<key>CFBundleInfoDictionaryVersion</key>
