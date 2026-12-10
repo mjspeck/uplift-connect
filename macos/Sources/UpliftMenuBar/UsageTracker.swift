@@ -76,7 +76,7 @@ final class UsageTracker {
         let now = Date.now
         let today = DateInterval(start: Calendar.current.startOfDay(for: now), end: now)
         let segments = try queue.sync {
-            self.drainPendingLocked(store: store)
+            try self.requireSettledForReadLocked()
             return try store.segments(overlapping: today)
         }
         return UsageTotals(segments: segments, from: today.start, to: now)
@@ -90,7 +90,7 @@ final class UsageTracker {
         let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: lastDay)) ?? lastDay
         let interval = DateInterval(start: start, end: max(start, end))
         let segments = try queue.sync {
-            self.drainPendingLocked(store: store)
+            try self.requireSettledForReadLocked()
             return try store.segments(overlapping: interval)
         }
         return UsageBucket.days(from: start, through: lastDay, segments: segments, now: .now, calendar: calendar)
@@ -104,7 +104,7 @@ final class UsageTracker {
         let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start
         let interval = DateInterval(start: start, end: end)
         let segments = try queue.sync {
-            self.drainPendingLocked(store: store)
+            try self.requireSettledForReadLocked()
             return try store.segments(overlapping: interval)
         }
         return UsageBucket.hours(of: start, segments: segments, now: .now, calendar: calendar)
@@ -118,7 +118,7 @@ final class UsageTracker {
         let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: lastDay)) ?? lastDay
         let interval = DateInterval(start: start, end: max(start, end))
         let segments = try queue.sync {
-            self.drainPendingLocked(store: store)
+            try self.requireSettledForReadLocked()
             return try store.segments(overlapping: interval)
         }
         return TimelineDay.days(from: start, through: lastDay, segments: segments, now: .now, calendar: calendar)
@@ -178,6 +178,14 @@ final class UsageTracker {
             if !recovery.isEmpty {
                 self.pendingTransition = recovery
             }
+        }
+    }
+
+    /// Must run on `queue`. Menu reads must not retry writes under `queue.sync` (a held write
+    /// lock can stall the main actor for seconds). Recovery stays on the background `record` path.
+    private func requireSettledForReadLocked() throws {
+        guard pendingTransition.isEmpty else {
+            throw UsageStoreError(description: "pending usage write")
         }
     }
 

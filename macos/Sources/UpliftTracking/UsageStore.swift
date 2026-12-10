@@ -68,9 +68,12 @@ public final class UsageStore: @unchecked Sendable {
     }
 
     /// Forgets the open row for local readers without rewriting its end (recorder handoff).
+    /// No-ops when this instance owns no open row, so a follower quit cannot clear the
+    /// active recorder's shared `live` marker. When owned, deletes only that segment's marker.
     public func forgetOpenSegment() throws {
+        guard let rowID = openRowID else { return }
         openRowID = nil
-        try execute("DELETE FROM live")
+        try execute("DELETE FROM live WHERE segment_id = ?1", .integer(rowID))
     }
 
     /// Closes the open segment at `end` and clears `live` in one transaction, for recovery after a

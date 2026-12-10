@@ -196,6 +196,22 @@ private func t(_ seconds: TimeInterval) -> Date { Date(timeIntervalSince1970: 1_
         ])
     }
 
+    @Test func forgetOpenSegmentWithoutOwnershipLeavesAnotherRecordersLive() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "uplift-forget-follower-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appending(path: "desk.db")
+        do {
+            let recorder = try UsageStore(url: url)
+            try recorder.apply([.open(start: t(0), heightIn: 30), .extend(end: t(60))])
+        }
+        // Follower reopen has no openRowID; quitting must not clear the active marker.
+        let follower = try UsageStore(url: url)
+        #expect(try liveRow(at: url)?.0 == 1)
+        try follower.forgetOpenSegment()
+        #expect(try liveRow(at: url)?.0 == 1)
+        #expect(try liveRow(at: url)?.1 == t(60).timeIntervalSince1970)
+    }
+
     @Test func writesAndClearsTheLiveRowForCrossProcessReaders() throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: "uplift-live-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
