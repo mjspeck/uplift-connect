@@ -67,74 +67,55 @@ quit_bin() {
     done
 }
 
-# Move a leftover reclaiming/ aside only when it still carries the observed identity; delete
-# the aside only on match. On mismatch, restore — never delete a displaced live claim.
-clear_stale_reclaiming() {
-    claim=$lock_dir/reclaiming
-    [ -d "$claim" ] || return 1
-    reclaimer=$(cat "$claim/pid" 2>/dev/null || true)
-    aside=$lock_dir/.reclaiming.aside.$$
-    if [ -n "$reclaimer" ]; then
-        kill -0 "$reclaimer" 2>/dev/null && return 1
-        [ "$(cat "$claim/pid" 2>/dev/null)" = "$reclaimer" ] || return 1
-        mv "$claim" "$aside" 2>/dev/null || return 1
-        if [ "$(cat "$aside/pid" 2>/dev/null)" = "$reclaimer" ]; then
+# Remove a stale install.lock by renaming it aside and deleting only when the aside still
+# carries the observed owner identity (or is still empty for incomplete init). On mismatch,
+# restore — never delete a displaced live lock. Callers must plant lock_marker inside a
+# freshly mkdir'd lock and abort if that marker disappears (peer displaced them).
+clear_stale_lock() {
+    observed_owner=${1:-}
+    [ -d "$lock_dir" ] || return 1
+    aside=${lock_dir}.aside.$$
+    if [ -n "$observed_owner" ]; then
+        owner_now=$(cat "$lock_dir/pid" 2>/dev/null || true)
+        [ "$owner_now" = "$observed_owner" ] || return 1
+        mv "$lock_dir" "$aside" 2>/dev/null || return 1
+        aside_owner=$(cat "$aside/pid" 2>/dev/null || true)
+        if [ "$aside_owner" = "$observed_owner" ]; then
             rm -rf "$aside"
             return 0
         fi
-        mv "$aside" "$claim" 2>/dev/null || true
+        mv "$aside" "$lock_dir" 2>/dev/null || true
         return 1
     fi
-    # No reclaimer pid: only age out incomplete claims (crash between mkdir and pid write).
-    now=$(date +%s)
-    mtime=$(stat -f %m "$claim" 2>/dev/null || echo 0)
-    [ $((now - mtime)) -ge 3 ] || return 1
-    mv "$claim" "$aside" 2>/dev/null || return 1
-    if [ ! -f "$aside/pid" ]; then
+    # Incomplete init: expect missing or empty pid.
+    owner_now=$(cat "$lock_dir/pid" 2>/dev/null || true)
+    [ -z "$owner_now" ] || return 1
+    mv "$lock_dir" "$aside" 2>/dev/null || return 1
+    aside_owner=$(cat "$aside/pid" 2>/dev/null || true)
+    if [ -z "$aside_owner" ]; then
         rm -rf "$aside"
         return 0
     fi
-    mv "$aside" "$claim" 2>/dev/null || true
+    mv "$aside" "$lock_dir" 2>/dev/null || true
     return 1
 }
 
-# Take ownership of a stale lock without removing lock_dir, so there is never a gap where
-# a third installer can mkdir a new lock. The reclaiming/ child is an exclusive gate. A
-# private marker file ties this process to the claim inode: if a peer's stale-clear renames
-# us aside, the marker path disappears and we refuse to publish the lock pid or rm the path
-# (which may now be someone else's claim). Pass the observed owner PID to reclaim a dead
-# owner; pass nothing for incomplete init (missing/empty pid) after the grace period.
-reclaim_lock() {
-    observed_owner=${1:-}
-    claim=$lock_dir/reclaiming
-    if ! mkdir "$claim" 2>/dev/null; then
-        clear_stale_reclaiming || true
-        return 1
-    fi
-    # Identify this reclaimer and plant a private marker before touching the lock pid.
-    # If a peer renames this claim aside, $marker disappears and we must not publish or
-    # rm -rf the path (it may already be a different installer's claim).
-    echo $$ >"$claim/pid"
-    marker=$claim/marker.$$
-    echo x >"$marker"
-    owner_now=$(cat "$lock_dir/pid" 2>/dev/null || true)
-    if [ -n "$observed_owner" ]; then
-        if [ "$owner_now" != "$observed_owner" ] || [ ! -f "$marker" ]; then
-            [ -f "$marker" ] && rm -rf "$claim"
-            return 1
-        fi
-    elif [ -n "$owner_now" ] || [ ! -f "$marker" ]; then
-        # Incomplete-init reclaim: abort if a PID appeared, or if we were displaced.
-        [ -f "$marker" ] && rm -rf "$claim"
-        return 1
-    fi
-    # Final check: still our claim inode before publishing ownership.
-    if [ ! -f "$marker" ]; then
-        return 1
-    fi
+# After mkdir succeeds: plant a private marker, then write pid. If a peer renamed the lock
+# aside under us, the marker path vanishes and we fail instead of installing without a lock.
+finish_lock_acquire() {
+    lock_marker=$lock_dir/marker.$$
+    echo x >"$lock_marker"
     echo $$ >"$lock_dir/pid"
-    [ -f "$marker" ] && rm -rf "$claim"
+    if [ ! -f "$lock_marker" ]; then
+        unset lock_marker
+        return 1
+    fi
     return 0
+}
+
+hold_install_lock() {
+    [ -n "${lock_marker:-}" ] && [ -f "$lock_marker" ] ||
+        die "lost the install lock; another installer may be running"
 }
 
 latest_version() {
@@ -147,11 +128,10 @@ latest_version() {
 
 cleanup() {
     rm -rf "${tmp:-}"
-    # Only the owner removes the lock; remove the PID file first so rmdir can succeed.
-    if [ -n "${lock_dir:-}" ] && [ -f "$lock_dir/pid" ] && [ "$(cat "$lock_dir/pid")" = "$$" ]; then
-        rm -rf "$lock_dir/reclaiming"
-        rm -f "$lock_dir/pid"
-        rmdir "$lock_dir" 2>/dev/null || rm -rf "$lock_dir"
+    # Only the holder that still owns the lock inode removes it (marker must still be present).
+    if [ -n "${lock_marker:-}" ] && [ -f "$lock_marker" ] &&
+        [ -n "${lock_dir:-}" ] && [ -f "$lock_dir/pid" ] && [ "$(cat "$lock_dir/pid")" = "$$" ]; then
+        rm -rf "$lock_dir"
     fi
 }
 
@@ -178,6 +158,7 @@ install_app() {
     fi
 
     quit_bin "$app_dir/$app_name/Contents/MacOS/$executable"
+    hold_install_lock
 
     # Stage next to the destination, move the old bundle aside, then put the new one in
     # place. The backup keeps a stable name so a later run can restore it if this one was
@@ -271,27 +252,29 @@ main() {
     fi
     printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || die "not a release version: $version"
 
-    # Serialize installs on this Mac. mkdir is the atomic claim; the PID is written
-    # immediately after. A missing PID is not treated as stale until we've waited — the
-    # owner may still be between mkdir and the write. Stale locks are reclaimed in place
-    # via an exclusive reclaiming/ child so the lock directory never disappears.
+    # Serialize installs on this Mac. mkdir is the atomic claim. A private marker file in
+    # the lock directory ties this process to the lock inode: if a peer's stale-clear
+    # renames the lock aside, the marker path disappears and we abort instead of installing
+    # without exclusion. Stale locks (dead owner or incomplete init after a grace period)
+    # are removed via identity-preserving rename-aside, then we mkdir again.
     mkdir -p "${HOME}/Library/Caches/uplift-connect"
     lock_dir=${HOME}/Library/Caches/uplift-connect/install.lock
     waited=0
     while true; do
         if mkdir "$lock_dir" 2>/dev/null; then
-            echo $$ >"$lock_dir/pid"
-            break
+            if finish_lock_acquire; then
+                break
+            fi
+            sleep 0.5
+            continue
         fi
         if [ -f "$lock_dir/pid" ]; then
             owner=$(cat "$lock_dir/pid" 2>/dev/null || true)
             # Empty PID file: redirection truncated it but the write never landed. Treat as
-            # incomplete initialization — wait the grace period before reclaiming.
+            # incomplete initialization — wait the grace period before clearing.
             if [ -z "$owner" ]; then
                 if [ "$waited" -ge 5 ]; then
-                    if reclaim_lock; then
-                        break
-                    fi
+                    clear_stale_lock || true
                     sleep 0.5
                     waited=0
                     continue
@@ -303,10 +286,8 @@ main() {
             if kill -0 "$owner" 2>/dev/null; then
                 die "another uplift-connect install is already running"
             fi
-            # Owner is gone. Take ownership in place (no gap where a third installer can mkdir).
-            if reclaim_lock "$owner"; then
-                break
-            fi
+            # Owner is gone. Identity-preserving clear, then retry mkdir.
+            clear_stale_lock "$owner" || true
             sleep 0.5
             waited=0
             continue
@@ -314,9 +295,7 @@ main() {
         # Directory exists but has no PID file yet: wait for the owner to write one.
         if [ "$waited" -ge 5 ]; then
             # Still empty after ~2.5s — a crash between mkdir and the PID write.
-            if reclaim_lock; then
-                break
-            fi
+            clear_stale_lock || true
             sleep 0.5
             waited=0
             continue
@@ -332,6 +311,7 @@ main() {
     trap 'exit 130' INT TERM
 
     say "Installing uplift-connect $version"
+    hold_install_lock
     install_app
     if [ -z "${UPLIFT_NO_CLI:-}" ]; then
         install_cli
