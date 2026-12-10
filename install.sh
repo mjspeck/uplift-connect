@@ -60,7 +60,7 @@ quit_bin() {
         done
         [ -z "$still" ] && break
         if [ "$waited" -ge 10 ]; then
-            die "Uplift Connect is still running at $dest; quit it from its menu and run this again"
+            return 1
         fi
         sleep 1
         waited=$((waited + 1))
@@ -105,7 +105,8 @@ install_app() {
         mkdir -p "$app_dir"
     fi
 
-    quit_bin "$app_dir/$app_name/Contents/MacOS/$executable"
+    quit_bin "$app_dir/$app_name/Contents/MacOS/$executable" ||
+        die "Uplift Connect is still running at $app_dir/$app_name; quit it from its menu and run this again"
 
     # Stage next to the destination, move the old bundle aside, then put the new one in
     # place. The backup keeps a stable name so a later run can restore it if this one was
@@ -121,10 +122,10 @@ install_app() {
     mv "$tmp/app/$app_name" "$staged"
     restore_app() {
         if [ -d "$old" ] && [ ! -e "$app_dir/$app_name" ]; then
-            mv "$old" "$app_dir/$app_name" || return
+            # Keep $old if this fails so a later run can try again; still release tmp + lock.
+            mv "$old" "$app_dir/$app_name" || true
         fi
         rm -rf "$staged"
-        # Leave $old in place if restore failed so a later run can try again.
         cleanup
     }
     trap restore_app EXIT
@@ -136,7 +137,8 @@ install_app() {
     trap cleanup EXIT
 
     say "Installed $app_dir/$app_name"
-    open "$app_dir/$app_name"
+    # -n: launch this path even if another same-bundle copy is already running.
+    open -n "$app_dir/$app_name"
     rm -rf "$old"
 
     # One installed-variant bundle only: remove a leftover copy in the other Applications
@@ -147,9 +149,10 @@ install_app() {
         other=/Applications
     fi
     if [ -d "$other/$app_name" ]; then
-        quit_bin "$other/$app_name/Contents/MacOS/$executable"
-        # Best-effort: an undeletable system copy must not abort before the CLI step.
-        if rm -rf "${other:?}/$app_name" 2>/dev/null; then
+        # Best-effort: a stuck duplicate must not abort before the CLI step.
+        if ! quit_bin "$other/$app_name/Contents/MacOS/$executable"; then
+            say "warning: could not quit $other/$app_name; left it in place and kept $app_dir/$app_name"
+        elif rm -rf "${other:?}/$app_name" 2>/dev/null; then
             say "Removed the other copy at $other/$app_name"
         else
             say "warning: could not remove $other/$app_name; left it in place and kept $app_dir/$app_name"
