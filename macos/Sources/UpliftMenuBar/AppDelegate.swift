@@ -95,6 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Takes over from the previous recorder: continue its saved clock and record from now on.
     private func startRecording() {
         dwell = Self.loadDwell()?.clamped(to: .now) ?? HeightDwell()
+        tracker.clearStaleLiveMarker()
         updateDwell { $0.setPresent(presence.isPresent, at: .now) }
         observeHeight()
         tracker.setPresent(presence.isPresent, at: .now)

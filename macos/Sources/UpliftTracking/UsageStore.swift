@@ -59,8 +59,11 @@ public final class UsageStore: @unchecked Sendable {
               heartbeat REAL NOT NULL
             )
             """)
-        // This process has no open segment yet; drop a marker left by a crashed previous run
-        // (or by a build that wrote segments without clearing live).
+    }
+
+    /// Drops a `live` marker left by a crashed previous recorder. Call only after acquiring the
+    /// exclusive recorder role so a follower opening the store cannot clear the active marker.
+    public func clearStaleLiveMarker() throws {
         try execute("DELETE FROM live")
     }
 
