@@ -7,8 +7,9 @@ uplift-connect controls an Uplift standing desk over Bluetooth LE and tracks sit
 | `src/uplift_connect/` | Python package: `protocol.py` (wire format), `desk.py` (API), `usage.py` (reports), `cli.py`, `history_tui.py`, `mcp_server.py` | Python 3.13+, uv, bleak, Textual, MCP           |
 | `macos/`              | Menu-bar app: `UpliftProtocol`, `UpliftTracking` (SQLite height log), `UpliftHistory` (history window), `UpliftMenuBar`         | Swift 6, SwiftPM, AppKit/SwiftUI, CoreBluetooth |
 | `tests/`              | Python tests                                                                                                                    | pytest                                          |
+| `docs/`               | `adr/` (architecture decision records)                                                                                          | Markdown                                        |
 
-The README's "Bluetooth protocol" section is the reference for frames, opcodes, and units. Python and Swift each implement it; change both together.
+The README's "Bluetooth protocol" section is the reference for frames, opcodes, and units. Python and Swift each implement it; change both together. Record architecture decisions in `docs/adr/` as described in `docs/adr/0001-record-architecture-decisions.md`.
 
 ## Rules that always apply
 
