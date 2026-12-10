@@ -184,7 +184,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let tracker = tracker
         let view = HistoryView(
             loadDays: { start, end in try tracker.dailyUsage(from: start, through: end) },
-            loadHours: { day in try tracker.hourlyUsage(on: day) }
+            loadHours: { day in try tracker.hourlyUsage(on: day) },
+            loadTimeline: { start, end in try tracker.timeline(from: start, through: end) }
         )
         let window = historyWindow ?? {
             let window = NSWindow(

@@ -89,6 +89,16 @@ final class UsageTracker {
         return UsageBucket.hours(of: start, segments: segments, now: .now, calendar: calendar)
     }
 
+    /// Each local calendar day's sitting and standing spans from `firstDay` through `lastDay` (inclusive).
+    func timeline(from firstDay: Date, through lastDay: Date) throws -> [TimelineDay] {
+        guard let store else { throw UsageStoreError(description: openError ?? "no database") }
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: firstDay)
+        let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: lastDay)) ?? lastDay
+        let segments = try queue.sync { try store.segments(overlapping: DateInterval(start: start, end: max(start, end))) }
+        return TimelineDay.days(from: start, through: lastDay, segments: segments, now: .now, calendar: calendar)
+    }
+
     private func record(_ actions: [SegmentWriter.Action]) {
         guard !actions.isEmpty, let store else { return }
         queue.async {
