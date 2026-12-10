@@ -57,7 +57,7 @@ Only the commands, without the menu-bar app:
 uv tool install git+https://github.com/mjspeck/uplift-connect   # installs `uplift` and `uplift-mcp` into uv's tool bin directory
 ```
 
-The commands work from any directory. If `uplift` is not found, run `uv tool update-shell`, then open a new terminal. Update with `uv tool upgrade uplift-connect`.
+The commands work from any directory. If `uplift` is not found, run `uv tool update-shell`, then open a new terminal. Update a Git install with `uv tool upgrade uplift-connect`; if you installed with `install.sh`, run that script again to update the app and the commands.
 
 ## Build from source
 

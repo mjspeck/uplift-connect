@@ -28,6 +28,56 @@ die() {
     exit 1
 }
 
+
+# Quits UpliftMenuBar processes whose main binary is $1 (absolute path). Leaves every
+# other copy alone (source builds, the other Applications folder).
+quit_bin() {
+    dest=$1
+    [ -e "$dest" ] || return 0
+    dest=$(realpath "$dest")
+    pids=
+    for pid in $(pgrep -x "$executable" || true); do
+        if lsof -a -p "$pid" -d txt -Fn 2>/dev/null |
+            awk -v d="$dest" '/^n\// { if (substr($0, 2) == d) found = 1 } END { exit !found }'; then
+            pids="${pids:+$pids }$pid"
+        fi
+    done
+    [ -n "$pids" ] || return 0
+    # A quit Apple event would close the tracking segment cleanly, but needs the user's
+    # Automation consent; SIGTERM loses at most the minute since the last heartbeat.
+    say "Quitting the running Uplift Connect..."
+    # Intentional word-splitting of the PID list.
+    # shellcheck disable=SC2086
+    kill $pids 2>/dev/null || true
+    waited=0
+    while true; do
+        still=
+        for pid in $pids; do
+            if kill -0 "$pid" 2>/dev/null; then
+                still=1
+                break
+            fi
+        done
+        [ -z "$still" ] && break
+        if [ "$waited" -ge 10 ]; then
+            die "Uplift Connect is still running at $dest; quit it from its menu and run this again"
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+}
+
+# Atomically take a contested lock directory by renaming it aside. Only the process whose
+# mv succeeds may delete it, so two reclaimers cannot both destroy a live replacement.
+reclaim_lock() {
+    reclaimed=$lock_dir.reclaim.$$
+    if mv "$lock_dir" "$reclaimed" 2>/dev/null; then
+        rm -rf "$reclaimed"
+        return 0
+    fi
+    return 1
+}
+
 latest_version() {
     # releases/latest redirects to releases/tag/vX.Y.Z. Unlike the API, it isn't rate-limited.
     latest_url=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest") ||
@@ -53,51 +103,20 @@ install_app() {
     ditto -x -k "$tmp/$zip" "$tmp/app"
     [ -d "$tmp/app/$app_name" ] || die "$zip doesn't contain $app_name"
 
-    if [ -w /Applications ]; then
+    # Prefer an existing install so we update it in place instead of creating a second
+    # copy with the same bundle identifier in the other Applications folder.
+    if [ -d "$HOME/Applications/$app_name" ]; then
+        app_dir=$HOME/Applications
+    elif [ -d "/Applications/$app_name" ]; then
+        app_dir=/Applications
+    elif [ -w /Applications ]; then
         app_dir=/Applications
     else
         app_dir=$HOME/Applications
         mkdir -p "$app_dir"
     fi
 
-    # Only stop the copy we're about to replace. A source build or an app in the other
-    # Applications folder shares the executable name; leave those alone. realpath so the
-    # comparison matches lsof, which resolves /var to /private/var on macOS.
-    dest_bin="$app_dir/$app_name/Contents/MacOS/$executable"
-    if [ -e "$dest_bin" ]; then
-        dest_bin=$(realpath "$dest_bin")
-    fi
-    pids=
-    for pid in $(pgrep -x "$executable" || true); do
-        if lsof -a -p "$pid" -d txt -Fn 2>/dev/null |
-            awk -v dest="$dest_bin" '/^n\// { if (substr($0, 2) == dest) found = 1 } END { exit !found }'; then
-            pids="${pids:+$pids }$pid"
-        fi
-    done
-    if [ -n "$pids" ]; then
-        # A quit Apple event would close the tracking segment cleanly, but needs the user's
-        # Automation consent; SIGTERM loses at most the minute since the last heartbeat.
-        say "Quitting the running Uplift Connect..."
-        # Intentional word-splitting of the PID list.
-        # shellcheck disable=SC2086
-        kill $pids 2>/dev/null || true
-        waited=0
-        while true; do
-            still=
-            for pid in $pids; do
-                if kill -0 "$pid" 2>/dev/null; then
-                    still=1
-                    break
-                fi
-            done
-            [ -z "$still" ] && break
-            if [ "$waited" -ge 10 ]; then
-                die "Uplift Connect is still running at $app_dir/$app_name; quit it from its menu and run this again"
-            fi
-            sleep 1
-            waited=$((waited + 1))
-        done
-    fi
+    quit_bin "$app_dir/$app_name/Contents/MacOS/$executable"
 
     # Stage next to the destination, move the old bundle aside, then put the new one in
     # place. The backup keeps a stable name so a later run can restore it if this one was
@@ -130,6 +149,19 @@ install_app() {
     say "Installed $app_dir/$app_name"
     open "$app_dir/$app_name"
     rm -rf "$old"
+
+    # One installed-variant bundle only: remove a leftover copy in the other Applications
+    # folder so Bluetooth and Open at Login are not split across two same-id apps.
+    if [ "$app_dir" = /Applications ]; then
+        other=$HOME/Applications
+    else
+        other=/Applications
+    fi
+    if [ -d "$other/$app_name" ]; then
+        quit_bin "$other/$app_name/Contents/MacOS/$executable"
+        rm -rf "${other:?}/$app_name"
+        say "Removed the other copy at $other/$app_name"
+    fi
 }
 
 install_cli() {
@@ -176,8 +208,8 @@ main() {
 
     # Serialize installs on this Mac. mkdir is the atomic claim; the PID is written
     # immediately after. A missing PID is not treated as stale until we've waited — the
-    # owner may still be between mkdir and the write. A dead owner or an empty lock that
-    # stays empty is cleared so a crash cannot block every later install.
+    # owner may still be between mkdir and the write. Stale locks are reclaimed by
+    # renaming the directory aside (only one reclaimer succeeds) before deleting it.
     mkdir -p "${HOME}/Library/Caches/uplift-connect"
     lock_dir=${HOME}/Library/Caches/uplift-connect/install.lock
     waited=0
@@ -191,18 +223,16 @@ main() {
             if kill -0 "$owner" 2>/dev/null; then
                 die "another uplift-connect install is already running"
             fi
-            # Owner is gone; only remove the lock if the PID we checked is still the one
-            # on disk (another process may have already reclaimed it).
-            if [ "$(cat "$lock_dir/pid" 2>/dev/null)" = "$owner" ]; then
-                rm -rf "$lock_dir"
-            fi
+            # Owner is gone. Rename-aside so a peer that also saw this dead PID cannot
+            # delete the lock we are about to recreate.
+            reclaim_lock || true
             waited=0
             continue
         fi
         # Directory exists but has no PID yet: wait for the owner to write one.
         if [ "$waited" -ge 5 ]; then
             # Still empty after ~2.5s — a crash between mkdir and the PID write.
-            rmdir "$lock_dir" 2>/dev/null || rm -rf "$lock_dir"
+            reclaim_lock || true
             waited=0
             continue
         fi
