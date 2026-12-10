@@ -67,25 +67,33 @@ quit_bin() {
     done
 }
 
-# Reclaim a stale lock by renaming it aside, then checking it still matches the owner we
-# observed. If another installer already replaced the lock, we put theirs back and fail.
-# Rename atomicity alone is not enough: a peer can mv our freshly recreated lock.
+# Take ownership of a stale lock without removing lock_dir, so there is never a gap where
+# a third installer can mkdir a new lock. The reclaiming/ child is an exclusive gate.
 reclaim_lock() {
     observed_owner=${1:-}
-    reclaimed=$lock_dir.reclaim.$$
-    if ! mv "$lock_dir" "$reclaimed" 2>/dev/null; then
+    claim=$lock_dir/reclaiming
+    if ! mkdir "$claim" 2>/dev/null; then
+        # A crashed reclaimer can leave reclaiming/; clear it only when the lock owner is
+        # still dead or missing, then let the next loop retry.
+        if [ -d "$claim" ]; then
+            owner_now=$(cat "$lock_dir/pid" 2>/dev/null || true)
+            if [ -z "$owner_now" ] || ! kill -0 "$owner_now" 2>/dev/null; then
+                rmdir "$claim" 2>/dev/null || true
+            fi
+        fi
         return 1
     fi
     if [ -n "$observed_owner" ]; then
-        if [ "$(cat "$reclaimed/pid" 2>/dev/null)" != "$observed_owner" ]; then
-            mv "$reclaimed" "$lock_dir" 2>/dev/null || true
+        if [ "$(cat "$lock_dir/pid" 2>/dev/null)" != "$observed_owner" ]; then
+            rmdir "$claim" 2>/dev/null || true
             return 1
         fi
-    elif [ -f "$reclaimed/pid" ]; then
-        mv "$reclaimed" "$lock_dir" 2>/dev/null || true
+    elif [ -f "$lock_dir/pid" ]; then
+        rmdir "$claim" 2>/dev/null || true
         return 1
     fi
-    rm -rf "$reclaimed"
+    echo $$ >"$lock_dir/pid"
+    rmdir "$claim" 2>/dev/null || true
     return 0
 }
 
@@ -101,6 +109,7 @@ cleanup() {
     rm -rf "${tmp:-}"
     # Only the owner removes the lock; remove the PID file first so rmdir can succeed.
     if [ -n "${lock_dir:-}" ] && [ -f "$lock_dir/pid" ] && [ "$(cat "$lock_dir/pid")" = "$$" ]; then
+        rm -rf "$lock_dir/reclaiming"
         rm -f "$lock_dir/pid"
         rmdir "$lock_dir" 2>/dev/null || rm -rf "$lock_dir"
     fi
@@ -224,8 +233,8 @@ main() {
 
     # Serialize installs on this Mac. mkdir is the atomic claim; the PID is written
     # immediately after. A missing PID is not treated as stale until we've waited — the
-    # owner may still be between mkdir and the write. Stale locks are reclaimed by
-    # renaming the directory aside (only one reclaimer succeeds) before deleting it.
+    # owner may still be between mkdir and the write. Stale locks are reclaimed in place
+    # via an exclusive reclaiming/ child so the lock directory never disappears.
     mkdir -p "${HOME}/Library/Caches/uplift-connect"
     lock_dir=${HOME}/Library/Caches/uplift-connect/install.lock
     waited=0
@@ -239,16 +248,19 @@ main() {
             if kill -0 "$owner" 2>/dev/null; then
                 die "another uplift-connect install is already running"
             fi
-            # Owner is gone. Reclaim only that stale identity; if a peer already replaced
-            # the lock, reclaim_lock puts theirs back and we retry.
-            reclaim_lock "$owner" || true
+            # Owner is gone. Take ownership in place (no gap where a third installer can mkdir).
+            if reclaim_lock "$owner"; then
+                break
+            fi
             waited=0
             continue
         fi
         # Directory exists but has no PID yet: wait for the owner to write one.
         if [ "$waited" -ge 5 ]; then
             # Still empty after ~2.5s — a crash between mkdir and the PID write.
-            reclaim_lock || true
+            if reclaim_lock; then
+                break
+            fi
             waited=0
             continue
         fi
