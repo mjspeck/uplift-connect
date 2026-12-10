@@ -59,6 +59,9 @@ public final class UsageStore: @unchecked Sendable {
               heartbeat REAL NOT NULL
             )
             """)
+        // This process has no open segment yet; drop a marker left by a crashed previous run
+        // (or by a build that wrote segments without clearing live).
+        try execute("DELETE FROM live")
     }
 
     deinit {

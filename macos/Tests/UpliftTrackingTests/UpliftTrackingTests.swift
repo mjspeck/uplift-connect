@@ -152,6 +152,21 @@ private func t(_ seconds: TimeInterval) -> Date { Date(timeIntervalSince1970: 1_
         ])
     }
 
+
+    @Test func clearsALeftoverLiveRowOnOpen() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "uplift-stale-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appending(path: "desk.db")
+        do {
+            let store = try UsageStore(url: url)
+            try store.apply([.open(start: t(0), heightIn: 30), .extend(end: t(60))])
+        }
+        // Crash-style reopen: the previous instance never closed, but this process has no open segment.
+        let reopened = try UsageStore(url: url)
+        #expect(try liveRow(at: url) == nil)
+        _ = reopened
+    }
+
     @Test func writesAndClearsTheLiveRowForCrossProcessReaders() throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: "uplift-live-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }

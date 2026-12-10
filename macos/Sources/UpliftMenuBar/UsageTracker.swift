@@ -29,7 +29,7 @@ final class UsageTracker {
         let timer = Timer(timeInterval: Self.heartbeatInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                self.record(self.writer.heartbeat(at: .now))
+                self.record { $0.heartbeat(at: .now) }
             }
         }
         timer.tolerance = 5
@@ -38,18 +38,18 @@ final class UsageTracker {
     }
 
     func setPresent(_ isPresent: Bool, at time: Date) {
-        record(writer.setPresent(isPresent, at: .now, lastPresent: time))
+        record { $0.setPresent(isPresent, at: .now, lastPresent: time) }
     }
 
     /// The live desk height, or nil while disconnected or before the height is known.
     func setHeight(_ heightIn: Double?) {
-        record(writer.setHeight(heightIn, at: .now))
+        record { $0.setHeight(heightIn, at: .now) }
     }
 
     /// Closes the open segment and waits for the write to land. A segment opens again once
     /// presence and height are both reported again.
     func pause() {
-        record(writer.close(at: .now))
+        record { $0.close(at: .now) }
         queue.sync {}
     }
 
@@ -99,13 +99,24 @@ final class UsageTracker {
         return TimelineDay.days(from: start, through: lastDay, segments: segments, now: .now, calendar: calendar)
     }
 
-    private func record(_ actions: [SegmentWriter.Action]) {
-        guard !actions.isEmpty, let store else { return }
+    /// Applies `mutate` to a copy first; only keeps that state if the disk write succeeds, so a
+    /// failed close+open cannot leave the writer on a successor the store rolled back.
+    private func record(_ mutate: (inout SegmentWriter) -> [SegmentWriter.Action]) {
+        let previous = writer
+        let actions = mutate(&writer)
+        guard !actions.isEmpty, let store else {
+            if actions.isEmpty { return }
+            writer = previous
+            return
+        }
         queue.async {
             do {
                 try store.apply(actions)
             } catch {
                 log.error("Usage write failed: \(error, privacy: .public)")
+                DispatchQueue.main.async {
+                    self.writer = previous
+                }
             }
         }
     }
