@@ -8,5 +8,10 @@ run = ["uv sync --locked", "uv run pre-commit install-hooks"]
 
 [setup]
 # Re-sync in case this branch's uv.lock differs from the cached one; a no-op otherwise.
-# Install the pre-commit and commit-msg hooks the repo's checks expect.
+# Locally, hooks are not installed here: worktrees share the main clone's .git/hooks, and
+# `pre-commit install` would point them at this workspace's .venv, which is deleted on archive.
+run = ["uv sync --locked"]
+
+[setup.cloud]
+# A cloud box is its own clone, so its hooks can use its own .venv.
 run = ["uv sync --locked", "uv run pre-commit install"]
