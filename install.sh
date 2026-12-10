@@ -67,57 +67,6 @@ quit_bin() {
     done
 }
 
-# Remove a stale install.lock by renaming it aside and deleting only when the aside still
-# carries the observed owner identity (or is still empty for incomplete init). On mismatch,
-# restore — never delete a displaced live lock. Callers must plant lock_marker inside a
-# freshly mkdir'd lock and abort if that marker disappears (peer displaced them).
-clear_stale_lock() {
-    observed_owner=${1:-}
-    [ -d "$lock_dir" ] || return 1
-    aside=${lock_dir}.aside.$$
-    if [ -n "$observed_owner" ]; then
-        owner_now=$(cat "$lock_dir/pid" 2>/dev/null || true)
-        [ "$owner_now" = "$observed_owner" ] || return 1
-        mv "$lock_dir" "$aside" 2>/dev/null || return 1
-        aside_owner=$(cat "$aside/pid" 2>/dev/null || true)
-        if [ "$aside_owner" = "$observed_owner" ]; then
-            rm -rf "$aside"
-            return 0
-        fi
-        mv "$aside" "$lock_dir" 2>/dev/null || true
-        return 1
-    fi
-    # Incomplete init: expect missing or empty pid.
-    owner_now=$(cat "$lock_dir/pid" 2>/dev/null || true)
-    [ -z "$owner_now" ] || return 1
-    mv "$lock_dir" "$aside" 2>/dev/null || return 1
-    aside_owner=$(cat "$aside/pid" 2>/dev/null || true)
-    if [ -z "$aside_owner" ]; then
-        rm -rf "$aside"
-        return 0
-    fi
-    mv "$aside" "$lock_dir" 2>/dev/null || true
-    return 1
-}
-
-# After mkdir succeeds: plant a private marker, then write pid. If a peer renamed the lock
-# aside under us, the marker path vanishes and we fail instead of installing without a lock.
-finish_lock_acquire() {
-    lock_marker=$lock_dir/marker.$$
-    echo x >"$lock_marker"
-    echo $$ >"$lock_dir/pid"
-    if [ ! -f "$lock_marker" ]; then
-        unset lock_marker
-        return 1
-    fi
-    return 0
-}
-
-hold_install_lock() {
-    [ -n "${lock_marker:-}" ] && [ -f "$lock_marker" ] ||
-        die "lost the install lock; another installer may be running"
-}
-
 latest_version() {
     # releases/latest redirects to releases/tag/vX.Y.Z. Unlike the API, it isn't rate-limited.
     latest_url=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest") ||
@@ -128,9 +77,8 @@ latest_version() {
 
 cleanup() {
     rm -rf "${tmp:-}"
-    # Only the holder that still owns the lock inode removes it (marker must still be present).
-    if [ -n "${lock_marker:-}" ] && [ -f "$lock_marker" ] &&
-        [ -n "${lock_dir:-}" ] && [ -f "$lock_dir/pid" ] && [ "$(cat "$lock_dir/pid")" = "$$" ]; then
+    # Only the owner removes the lock.
+    if [ -n "${lock_dir:-}" ] && [ -f "$lock_dir/pid" ] && [ "$(cat "$lock_dir/pid")" = "$$" ]; then
         rm -rf "$lock_dir"
     fi
 }
@@ -162,16 +110,13 @@ install_app() {
     # Stage next to the destination, move the old bundle aside, then put the new one in
     # place. The backup keeps a stable name so a later run can restore it if this one was
     # interrupted between the two renames. The EXIT trap puts it back if the new one never
-    # lands; it stays until open succeeds. Re-check the lock marker immediately before each
-    # rename so a displaced holder aborts instead of racing another installer.
+    # lands; it stays until open succeeds.
     staged="$app_dir/.$app_name.new.$$"
     old="$app_dir/.$app_name.bak"
-    hold_install_lock
     if [ ! -e "$app_dir/$app_name" ] && [ -d "$old" ]; then
         say "Restoring the previous Uplift Connect left by an interrupted install..."
         mv "$old" "$app_dir/$app_name"
     fi
-    hold_install_lock
     rm -rf "$staged"
     mv "$tmp/app/$app_name" "$staged"
     restore_app() {
@@ -183,16 +128,13 @@ install_app() {
         cleanup
     }
     trap restore_app EXIT
-    hold_install_lock
     if [ -e "$app_dir/$app_name" ]; then
         rm -rf "$old"
         mv "$app_dir/$app_name" "$old"
     fi
-    hold_install_lock
     mv "$staged" "$app_dir/$app_name"
     trap cleanup EXIT
 
-    hold_install_lock
     say "Installed $app_dir/$app_name"
     open "$app_dir/$app_name"
     rm -rf "$old"
@@ -205,7 +147,6 @@ install_app() {
         other=/Applications
     fi
     if [ -d "$other/$app_name" ]; then
-        hold_install_lock
         quit_bin "$other/$app_name/Contents/MacOS/$executable"
         # Best-effort: an undeletable system copy must not abort before the CLI step.
         if rm -rf "${other:?}/$app_name" 2>/dev/null; then
@@ -258,57 +199,20 @@ main() {
     fi
     printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || die "not a release version: $version"
 
-    # Serialize installs on this Mac. mkdir is the atomic claim. A private marker file in
-    # the lock directory ties this process to the lock inode: if a peer's stale-clear
-    # renames the lock aside, the marker path disappears and we abort instead of installing
-    # without exclusion. Stale locks (dead owner or incomplete init after a grace period)
-    # are removed via identity-preserving rename-aside, then we mkdir again.
+    # Serialize installs on this Mac. mkdir is the only atomic exclusion available in
+    # portable sh — automatic stale-lock reclaim races with live holders, so we fail closed
+    # instead and tell the user how to clear a leftover lock from a crashed install.
     mkdir -p "${HOME}/Library/Caches/uplift-connect"
     lock_dir=${HOME}/Library/Caches/uplift-connect/install.lock
-    waited=0
-    while true; do
-        if mkdir "$lock_dir" 2>/dev/null; then
-            if finish_lock_acquire; then
-                break
-            fi
-            sleep 0.5
-            continue
+    if ! mkdir "$lock_dir" 2>/dev/null; then
+        owner=$(cat "$lock_dir/pid" 2>/dev/null || true)
+        if [ -n "$owner" ] && kill -0 "$owner" 2>/dev/null; then
+            die "another uplift-connect install is already running"
         fi
-        if [ -f "$lock_dir/pid" ]; then
-            owner=$(cat "$lock_dir/pid" 2>/dev/null || true)
-            # Empty PID file: redirection truncated it but the write never landed. Treat as
-            # incomplete initialization — wait the grace period before clearing.
-            if [ -z "$owner" ]; then
-                if [ "$waited" -ge 5 ]; then
-                    clear_stale_lock || true
-                    sleep 0.5
-                    waited=0
-                    continue
-                fi
-                sleep 0.5
-                waited=$((waited + 1))
-                continue
-            fi
-            if kill -0 "$owner" 2>/dev/null; then
-                die "another uplift-connect install is already running"
-            fi
-            # Owner is gone. Identity-preserving clear, then retry mkdir.
-            clear_stale_lock "$owner" || true
-            sleep 0.5
-            waited=0
-            continue
-        fi
-        # Directory exists but has no PID file yet: wait for the owner to write one.
-        if [ "$waited" -ge 5 ]; then
-            # Still empty after ~2.5s — a crash between mkdir and the PID write.
-            clear_stale_lock || true
-            sleep 0.5
-            waited=0
-            continue
-        fi
-        sleep 0.5
-        waited=$((waited + 1))
-    done
+        die "install lock exists at $lock_dir (previous owner pid ${owner:-unknown} is not running). Remove it and re-run:
+  rm -rf \"$lock_dir\""
+    fi
+    echo $$ >"$lock_dir/pid"
 
     # PATH as the user's shells see it, before this script adds uv's directory.
     user_path=$PATH
@@ -317,10 +221,8 @@ main() {
     trap 'exit 130' INT TERM
 
     say "Installing uplift-connect $version"
-    hold_install_lock
     install_app
     if [ -z "${UPLIFT_NO_CLI:-}" ]; then
-        hold_install_lock
         install_cli
     fi
 
