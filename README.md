@@ -191,7 +191,7 @@ macos/scripts/render-icon.sh           # re-render the README's app icons after 
 
 The README screenshots are drawn by the real history window and `uplift history` from fixed sample data. CI's `README screenshots` job renders them on a pinned macOS runner, fails when the committed ones are out of date, and uploads its renders as the run's `screenshots` artifact. After a UI change, push, then run `scripts/screenshots/fetch.sh` to copy CI's renders into `docs/` and commit them. A local render is only a preview, because other macOS versions draw controls differently.
 
-Commits and pull request titles follow [Conventional Commits](https://www.conventionalcommits.org/). Changes reach `main` through pull requests, and merging requires the CI, Conventional Commits, security, CodeQL, and dependency review checks to pass. See [SECURITY.md](SECURITY.md) to report a vulnerability.
+Commits and pull request titles follow [Conventional Commits](https://www.conventionalcommits.org/). Changes reach `main` through pull requests, and merging requires the CI, Conventional Commits, security, CodeQL, and dependency review checks to pass. See [CONTRIBUTING.md](CONTRIBUTING.md) to contribute and [SECURITY.md](SECURITY.md) to report a vulnerability.
 
 [`docs/architecture.md`](docs/architecture.md) describes how the pieces fit together, and [`docs/adr/`](docs/adr/) records the decisions behind them.
 
