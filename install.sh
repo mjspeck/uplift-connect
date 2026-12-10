@@ -38,8 +38,10 @@ latest_version() {
 
 cleanup() {
     rm -rf "${tmp:-}"
-    if [ -n "${lock_dir:-}" ]; then
-        rmdir "$lock_dir" 2>/dev/null || true
+    # Only the owner removes the lock; remove the PID file first so rmdir can succeed.
+    if [ -n "${lock_dir:-}" ] && [ -f "$lock_dir/pid" ] && [ "$(cat "$lock_dir/pid")" = "$$" ]; then
+        rm -f "$lock_dir/pid"
+        rmdir "$lock_dir" 2>/dev/null || rm -rf "$lock_dir"
     fi
 }
 
@@ -98,28 +100,36 @@ install_app() {
     fi
 
     # Stage next to the destination, move the old bundle aside, then put the new one in
-    # place. If anything fails after the old one is aside, the EXIT trap puts it back.
+    # place. The backup keeps a stable name so a later run can restore it if this one was
+    # interrupted between the two renames. The EXIT trap puts it back if the new one never
+    # lands; it stays until open succeeds.
     staged="$app_dir/.$app_name.new.$$"
-    old="$app_dir/.$app_name.old.$$"
-    rm -rf "$staged" "$old"
+    old="$app_dir/.$app_name.bak"
+    if [ ! -e "$app_dir/$app_name" ] && [ -d "$old" ]; then
+        say "Restoring the previous Uplift Connect left by an interrupted install..."
+        mv "$old" "$app_dir/$app_name"
+    fi
+    rm -rf "$staged"
     mv "$tmp/app/$app_name" "$staged"
     restore_app() {
         if [ -d "$old" ] && [ ! -e "$app_dir/$app_name" ]; then
-            mv "$old" "$app_dir/$app_name" || true
+            mv "$old" "$app_dir/$app_name" || return
         fi
-        rm -rf "$staged" "$old"
+        rm -rf "$staged"
+        # Leave $old in place if restore failed so a later run can try again.
         cleanup
     }
     trap restore_app EXIT
     if [ -e "$app_dir/$app_name" ]; then
+        rm -rf "$old"
         mv "$app_dir/$app_name" "$old"
     fi
     mv "$staged" "$app_dir/$app_name"
-    rm -rf "$old"
     trap cleanup EXIT
 
     say "Installed $app_dir/$app_name"
     open "$app_dir/$app_name"
+    rm -rf "$old"
 }
 
 install_cli() {
@@ -164,17 +174,41 @@ main() {
     fi
     printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || die "not a release version: $version"
 
-    # Serialize installs on this Mac. A stale lock (crash) is cleared when its PID is gone.
+    # Serialize installs on this Mac. mkdir is the atomic claim; the PID is written
+    # immediately after. A missing PID is not treated as stale until we've waited — the
+    # owner may still be between mkdir and the write. A dead owner or an empty lock that
+    # stays empty is cleared so a crash cannot block every later install.
     mkdir -p "${HOME}/Library/Caches/uplift-connect"
     lock_dir=${HOME}/Library/Caches/uplift-connect/install.lock
-    if ! mkdir "$lock_dir" 2>/dev/null; then
-        if [ -f "$lock_dir/pid" ] && kill -0 "$(cat "$lock_dir/pid")" 2>/dev/null; then
-            die "another uplift-connect install is already running"
+    waited=0
+    while true; do
+        if mkdir "$lock_dir" 2>/dev/null; then
+            echo $$ >"$lock_dir/pid"
+            break
         fi
-        rm -rf "$lock_dir"
-        mkdir "$lock_dir" || die "could not take the install lock at $lock_dir"
-    fi
-    echo $$ >"$lock_dir/pid"
+        if [ -f "$lock_dir/pid" ]; then
+            owner=$(cat "$lock_dir/pid")
+            if kill -0 "$owner" 2>/dev/null; then
+                die "another uplift-connect install is already running"
+            fi
+            # Owner is gone; only remove the lock if the PID we checked is still the one
+            # on disk (another process may have already reclaimed it).
+            if [ "$(cat "$lock_dir/pid" 2>/dev/null)" = "$owner" ]; then
+                rm -rf "$lock_dir"
+            fi
+            waited=0
+            continue
+        fi
+        # Directory exists but has no PID yet: wait for the owner to write one.
+        if [ "$waited" -ge 5 ]; then
+            # Still empty after ~2.5s — a crash between mkdir and the PID write.
+            rmdir "$lock_dir" 2>/dev/null || rm -rf "$lock_dir"
+            waited=0
+            continue
+        fi
+        sleep 0.5
+        waited=$((waited + 1))
+    done
 
     # PATH as the user's shells see it, before this script adds uv's directory.
     user_path=$PATH
