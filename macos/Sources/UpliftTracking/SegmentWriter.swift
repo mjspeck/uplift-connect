@@ -53,6 +53,17 @@ public struct SegmentWriter: Sendable {
         openSegment == nil ? [] : [.extend(end: now)]
     }
 
+    /// Drops the in-memory open segment but keeps presence and height, so `reopenIfNeeded`
+    /// can open again from the latest inputs after a failed write was rolled back.
+    public mutating func discardOpenSegment() {
+        openSegment = nil
+    }
+
+    /// Opens a segment when present with a known height and none is open.
+    public mutating func reopenIfNeeded(at now: Date) -> [Action] {
+        reconcile(at: now, closingAt: now)
+    }
+
     /// Recording stops (the app quits or another copy takes over): close the open segment and
     /// forget presence and height, so a segment opens again only once both are reported again.
     public mutating func close(at now: Date) -> [Action] {

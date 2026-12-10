@@ -67,6 +67,13 @@ public final class UsageStore: @unchecked Sendable {
         try execute("DELETE FROM live")
     }
 
+    /// Forgets the open row without changing its stored end, so readers stop counting it through
+    /// `now` after a failed write left the in-memory writer and the store disagreeing.
+    public func detachOpenSegment() throws {
+        openRowID = nil
+        try execute("DELETE FROM live")
+    }
+
     deinit {
         sqlite3_close(db)
     }

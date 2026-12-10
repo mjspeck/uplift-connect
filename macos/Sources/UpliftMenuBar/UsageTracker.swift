@@ -119,6 +119,25 @@ final class UsageTracker {
                 try store.apply(actions)
             } catch {
                 log.error("Usage write failed: \(error, privacy: .public)")
+                // A rolled-back close/open leaves the store on the previous open row while the
+                // writer has already moved. Detach that row and reopen from current inputs so
+                // heartbeats cannot extend the wrong posture; a failed absence close stays closed.
+                let needsReconcile = actions.contains {
+                    switch $0 {
+                    case .close, .open: true
+                    default: false
+                    }
+                }
+                guard needsReconcile else { return }
+                do {
+                    try store.detachOpenSegment()
+                } catch {
+                    log.error("Detaching open segment failed: \(error, privacy: .public)")
+                }
+                DispatchQueue.main.async {
+                    self.writer.discardOpenSegment()
+                    self.record(self.writer.reopenIfNeeded(at: .now))
+                }
             }
         }
     }
