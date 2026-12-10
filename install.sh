@@ -68,36 +68,48 @@ quit_bin() {
 }
 
 # Take ownership of a stale lock without removing lock_dir, so there is never a gap where
-# a third installer can mkdir a new lock. The reclaiming/ child is an exclusive gate.
-# Pass the observed owner PID to reclaim a dead owner; pass nothing to reclaim incomplete
-# initialization (missing or empty pid) after the caller's grace period.
+# a third installer can mkdir a new lock. The reclaiming/ child is an exclusive gate; its
+# pid file identifies the active reclaimer so peers never clear a live claim just because
+# the lock pid is still empty. Pass the observed owner PID to reclaim a dead owner; pass
+# nothing to reclaim incomplete initialization (missing or empty pid) after the grace period.
 reclaim_lock() {
     observed_owner=${1:-}
     claim=$lock_dir/reclaiming
     if ! mkdir "$claim" 2>/dev/null; then
-        # A crashed reclaimer can leave reclaiming/; clear it only when the lock owner is
-        # still dead or missing, then let the next loop retry.
+        # Leftover reclaiming/ from a crashed peer: clear only when that reclaimer is gone
+        # (or never recorded and the claim is older than the init grace period). Never use
+        # an empty lock pid as license to remove someone else's active claim.
         if [ -d "$claim" ]; then
-            owner_now=$(cat "$lock_dir/pid" 2>/dev/null || true)
-            if [ -z "$owner_now" ] || ! kill -0 "$owner_now" 2>/dev/null; then
-                rmdir "$claim" 2>/dev/null || true
+            reclaimer=$(cat "$claim/pid" 2>/dev/null || true)
+            if [ -n "$reclaimer" ]; then
+                if ! kill -0 "$reclaimer" 2>/dev/null; then
+                    rm -rf "$claim" 2>/dev/null || true
+                fi
+            else
+                now=$(date +%s)
+                mtime=$(stat -f %m "$claim" 2>/dev/null || echo 0)
+                if [ $((now - mtime)) -ge 3 ]; then
+                    rm -rf "$claim" 2>/dev/null || true
+                fi
             fi
         fi
         return 1
     fi
+    # Identify this reclaimer before touching the lock pid, so concurrent peers see a live claim.
+    echo $$ >"$claim/pid"
     owner_now=$(cat "$lock_dir/pid" 2>/dev/null || true)
     if [ -n "$observed_owner" ]; then
         if [ "$owner_now" != "$observed_owner" ]; then
-            rmdir "$claim" 2>/dev/null || true
+            rm -rf "$claim" 2>/dev/null || true
             return 1
         fi
     elif [ -n "$owner_now" ]; then
         # Incomplete-init reclaim: abort if a PID appeared since we decided to reclaim.
-        rmdir "$claim" 2>/dev/null || true
+        rm -rf "$claim" 2>/dev/null || true
         return 1
     fi
     echo $$ >"$lock_dir/pid"
-    rmdir "$claim" 2>/dev/null || true
+    rm -rf "$claim" 2>/dev/null || true
     return 0
 }
 
