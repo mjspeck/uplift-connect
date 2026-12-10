@@ -127,8 +127,8 @@ final class DeskController: NSObject {
     // MARK: Connection
 
     private var savedIdentifier: UUID? {
-        get { UserDefaults.standard.string(forKey: Self.savedIdentifierKey).flatMap(UUID.init(uuidString:)) }
-        set { UserDefaults.standard.set(newValue?.uuidString, forKey: Self.savedIdentifierKey) }
+        get { AppVariant.defaults.string(forKey: Self.savedIdentifierKey).flatMap(UUID.init(uuidString:)) }
+        set { AppVariant.defaults.set(newValue?.uuidString, forKey: Self.savedIdentifierKey) }
     }
 
     /// Starts a fresh attempt, abandoning any link in progress.
