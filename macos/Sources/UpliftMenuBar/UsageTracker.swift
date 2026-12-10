@@ -64,13 +64,23 @@ final class UsageTracker {
     }
 
     /// Per-day totals from `firstDay` through `lastDay` (local calendar days, inclusive).
-    func dailyUsage(from firstDay: Date, through lastDay: Date) throws -> [DailyUsage] {
+    func dailyUsage(from firstDay: Date, through lastDay: Date) throws -> [UsageBucket] {
         guard let store else { throw UsageStoreError(description: openError ?? "no database") }
         let calendar = Calendar.current
         let start = calendar.startOfDay(for: firstDay)
         let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: lastDay)) ?? lastDay
         let segments = try queue.sync { try store.segments(overlapping: DateInterval(start: start, end: max(start, end))) }
-        return DailyUsage.days(from: start, through: lastDay, segments: segments, now: .now, calendar: calendar)
+        return UsageBucket.days(from: start, through: lastDay, segments: segments, now: .now, calendar: calendar)
+    }
+
+    /// Per-hour totals for `day`'s local calendar day.
+    func hourlyUsage(on day: Date) throws -> [UsageBucket] {
+        guard let store else { throw UsageStoreError(description: openError ?? "no database") }
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: day)
+        let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start
+        let segments = try queue.sync { try store.segments(overlapping: DateInterval(start: start, end: end)) }
+        return UsageBucket.hours(of: start, segments: segments, now: .now, calendar: calendar)
     }
 
     private func record(_ actions: [SegmentWriter.Action]) {

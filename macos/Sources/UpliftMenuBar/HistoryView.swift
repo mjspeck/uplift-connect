@@ -2,13 +2,15 @@ import Charts
 import SwiftUI
 import UpliftTracking
 
-/// Sitting/standing hours per day over a chosen date range.
+/// Sitting/standing time over a chosen range: hour by hour for today, per day (or per week for
+/// long spans) otherwise.
 struct HistoryView: View {
     enum Range: Hashable, CaseIterable {
-        case week, month, quarter, year, custom
+        case today, week, month, quarter, year, custom
 
         var title: String {
             switch self {
+            case .today: "Today"
             case .week: "7 days"
             case .month: "30 days"
             case .quarter: "90 days"
@@ -19,6 +21,7 @@ struct HistoryView: View {
 
         var days: Int? {
             switch self {
+            case .today: 1
             case .week: 7
             case .month: 30
             case .quarter: 90
@@ -28,15 +31,40 @@ struct HistoryView: View {
         }
     }
 
+    /// How the chart groups time: hours for today, days for ranges, weeks for long spans.
+    private enum Grouping {
+        case hour, day, week
+
+        var unit: Calendar.Component {
+            switch self {
+            case .hour: .hour
+            case .day: .day
+            case .week: .weekOfYear
+            }
+        }
+
+        /// Seconds per chart unit: hours are charted in minutes, days and weeks in hours.
+        var scale: Double { self == .hour ? 60 : 3600 }
+
+        var axisLabel: String {
+            switch self {
+            case .hour: "Minutes per hour"
+            case .day: "Hours per day"
+            case .week: "Hours per week"
+            }
+        }
+    }
+
     /// Longer spans are drawn as weekly bars so they stay readable.
     private static let maxDailyBars = 92
 
-    let load: (Date, Date) throws -> [DailyUsage]
+    let loadDays: (Date, Date) throws -> [UsageBucket]
+    let loadHours: (Date) throws -> [UsageBucket]
 
     @State private var range: Range = .week
     @State private var customStart = Calendar.current.date(byAdding: .day, value: -13, to: .now) ?? .now
     @State private var customEnd = Date.now
-    @State private var usage: [DailyUsage] = []
+    @State private var usage: [UsageBucket] = []
     @State private var error: String?
 
     private var interval: (start: Date, end: Date) {
@@ -46,7 +74,10 @@ struct HistoryView: View {
         return (Calendar.current.date(byAdding: .day, value: 1 - days, to: .now) ?? .now, .now)
     }
 
-    private var weekly: Bool { usage.count > Self.maxDailyBars }
+    private var grouping: Grouping {
+        if range == .today { return .hour }
+        return usage.count > Self.maxDailyBars ? .week : .day
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -89,22 +120,23 @@ struct HistoryView: View {
     }
 
     private var chart: some View {
-        Chart {
-            ForEach(usage) { day in
+        let grouping = grouping
+        return Chart {
+            ForEach(usage) { bucket in
                 BarMark(
-                    x: .value("Day", day.day, unit: weekly ? .weekOfYear : .day),
-                    y: .value("Hours", day.totals.sitting / 3600)
+                    x: .value("Time", bucket.start, unit: grouping.unit),
+                    y: .value("Amount", bucket.totals.sitting / grouping.scale)
                 )
                 .foregroundStyle(by: .value("Posture", "Sitting"))
                 BarMark(
-                    x: .value("Day", day.day, unit: weekly ? .weekOfYear : .day),
-                    y: .value("Hours", day.totals.standing / 3600)
+                    x: .value("Time", bucket.start, unit: grouping.unit),
+                    y: .value("Amount", bucket.totals.standing / grouping.scale)
                 )
                 .foregroundStyle(by: .value("Posture", "Standing"))
             }
         }
         .chartForegroundStyleScale(["Sitting": Color.blue, "Standing": Color.green])
-        .chartYAxisLabel(weekly ? "Hours per week" : "Hours per day")
+        .chartYAxisLabel(grouping.axisLabel)
         .chartLegend(position: .top, alignment: .leading)
         .frame(minHeight: 260)
     }
@@ -113,7 +145,10 @@ struct HistoryView: View {
         let sitting = usage.reduce(0) { $0 + $1.totals.sitting }
         let standing = usage.reduce(0) { $0 + $1.totals.standing }
         let tracked = sitting + standing
-        let trackedDays = usage.filter { $0.totals.sitting + $0.totals.standing > 0 }.count
+        // Hourly buckets all belong to one day.
+        let trackedDays = grouping == .hour
+            ? (tracked > 0 ? 1 : 0)
+            : usage.filter { $0.totals.sitting + $0.totals.standing > 0 }.count
         return HStack(spacing: 28) {
             stat("Sitting", UsageTotals.durationString(sitting))
             stat("Standing", UsageTotals.durationString(standing))
@@ -131,7 +166,7 @@ struct HistoryView: View {
 
     private func reload() {
         do {
-            usage = try load(interval.start, interval.end)
+            usage = range == .today ? try loadHours(.now) : try loadDays(interval.start, interval.end)
             error = nil
         } catch {
             self.error = "\(error)"

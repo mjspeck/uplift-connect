@@ -147,7 +147,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func showHistory() {
         let tracker = tracker
-        let view = HistoryView { start, end in try tracker.dailyUsage(from: start, through: end) }
+        let view = HistoryView(
+            loadDays: { start, end in try tracker.dailyUsage(from: start, through: end) },
+            loadHours: { day in try tracker.hourlyUsage(on: day) }
+        )
         let window = historyWindow ?? {
             let window = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 720, height: 480),
