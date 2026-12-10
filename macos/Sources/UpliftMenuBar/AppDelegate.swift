@@ -133,6 +133,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(openAtLoginItem)
         // A development build would point the login item at a bundle that every rebuild replaces.
         openAtLoginItem.isHidden = AppVariant.isDevelopmentBuild
+        menu.addItem(.separator())
+        // build-app.sh writes the release version into Info.plist; `swift run` has none.
+        if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+            let versionItem = NSMenuItem(title: "Version \(version)", action: nil, keyEquivalent: "")
+            versionItem.isEnabled = false
+            menu.addItem(versionItem)
+        }
         menu.addItem(NSMenuItem(title: "Quit Uplift Connect", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
 
         for item in menu.items where item.action != nil && item.action != #selector(NSApplication.terminate(_:)) {

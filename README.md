@@ -91,6 +91,7 @@ The status item shows the desk height (e.g. `41.4″`), and optionally how long 
 | Stop                                        | Halt any movement (`.`)                                                                                                                                                                                   |
 | Show Time at Height                         | Add the time at the current height to the menu bar. It restarts when the desk moves or when you come back from a break of 15 minutes or more (screen locked, Mac asleep, or idle); it survives relaunches |
 | Open at Login                               | Start the app when you log in, so tracking never misses a day. Not in the development build                                                                                                               |
+| Version 1.2.3                               | The app's version (the release tag it was built from)                                                                                                                                                     |
 
 The **history window** charts sitting vs standing time hour by hour for today, or per day for the last 7, 30, or 90 days, a year, or any custom date range, with totals, standing share, and average standing time per tracked day. Ranges longer than about three months are shown per week.
 
