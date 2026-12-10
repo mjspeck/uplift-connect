@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta
 
 from textual_plotext import PlotextPlot
 
-from uplift_connect.history_tui import HistoryApp, _hour_labels, timeline_cells
+from uplift_connect.history_tui import HistoryApp, TimelineChart, _hour_labels, timeline_cells
 from uplift_connect.usage import HourUsage, TimelineSpan
 
 
@@ -73,3 +73,19 @@ def test_toggle_shows_the_timeline_up_to_31_days(tmp_path):
     assert asyncio.run(shown_after("v", "2")) == (True, False)
     assert asyncio.run(shown_after("v", "3")) == (False, True)  # 90 days fall back to totals
     assert asyncio.run(shown_after("v", "v")) == (False, True)
+
+
+def test_reload_error_clears_a_previous_timeline(tmp_path):
+    db = empty_log(tmp_path)
+
+    async def timeline_days_after_missing_log() -> list:
+        app = HistoryApp(db_path=db, today=date(2026, 12, 8))
+        async with app.run_test() as pilot:
+            await pilot.press("v")
+            chart = app.query_one(TimelineChart)
+            assert chart.days  # empty log still yields one row per day
+            app.db_path = tmp_path / "missing.db"
+            await pilot.press("r")
+            return chart.days
+
+    assert asyncio.run(timeline_days_after_missing_log()) == []

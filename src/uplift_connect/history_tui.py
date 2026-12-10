@@ -254,16 +254,38 @@ class HistoryApp(App[None]):
         plt = chart.plt
         plt.clear_data()
         plt.clear_figure()
-        bars: Sequence[DayUsage | HourUsage]
         try:
             if self.hourly:
                 # Today moves at midnight, so a refresh after midnight shows the new day.
                 self.first = self.last = self._today()
+                title = f"Today, {self.last:%b %d, %Y}"
+            else:
+                title = f"{self.first:%b %d, %Y} – {self.last:%b %d, %Y}"
+            use_timeline = self.show_timeline and (self.last - self.first).days < MAX_TIMELINE_DAYS
+            # One read for the visible chart: timeline spans, or the totals buckets. Mixing two reads
+            # can disagree when the menu-bar heartbeats between them.
+            if use_timeline:
+                days_shown = timeline(self.first, self.last, self.threshold, self.db_path)
+                sitting = sum(
+                    (span.end - span.start for day in days_shown for span in day.spans if not span.standing),
+                    timedelta(),
+                )
+                standing = sum(
+                    (span.end - span.start for day in days_shown for span in day.spans if span.standing),
+                    timedelta(),
+                )
+                tracked_days = sum(1 for day in days_shown if day.spans)
+                bars: Sequence[DayUsage | HourUsage] = []
+                labels: list[str] = []
+                unit, ylabel = 3600, ""
+            elif self.hourly:
                 hours = hourly_usage(self.last, self.threshold, self.db_path)
                 bars, labels = hours, _hour_labels(hours)
-                unit, ylabel, title = 60, "minutes per hour", f"Today, {self.last:%b %d, %Y}"
-                # Hourly buckets all belong to one day.
+                unit, ylabel = 60, "minutes per hour"
+                sitting = sum((b.sitting for b in bars), timedelta())
+                standing = sum((b.standing for b in bars), timedelta())
                 tracked_days = 1 if any(h.sitting or h.standing for h in hours) else 0
+                days_shown = []
             else:
                 days = usage_between(self.first, self.last, self.threshold, self.db_path)
                 weekly = len(days) > MAX_DAILY_BARS
@@ -271,12 +293,13 @@ class HistoryApp(App[None]):
                 short = len(periods) <= 14 and not weekly
                 bars, labels = periods, [f"{p.day:%a %d}" if short else f"{p.day:%b %d}" for p in periods]
                 unit, ylabel = 3600, "hours per week" if weekly else "hours per day"
-                title = f"{self.first:%b %d, %Y} – {self.last:%b %d, %Y}"
+                sitting = sum((b.sitting for b in bars), timedelta())
+                standing = sum((b.standing for b in bars), timedelta())
                 tracked_days = sum(1 for d in days if d.sitting or d.standing)
-            use_timeline = self.show_timeline and (self.last - self.first).days < MAX_TIMELINE_DAYS
-            days_shown = timeline(self.first, self.last, self.threshold, self.db_path) if use_timeline else []
+                days_shown = []
         except (UsageError, ValueError) as e:
             summary.update(f"[red]{e}[/red]")
+            timeline_chart.show([], "")
             chart.refresh()
             return
 
@@ -304,8 +327,6 @@ class HistoryApp(App[None]):
             plt.title(title)
             chart.refresh()
 
-        sitting = sum((b.sitting for b in bars), timedelta())
-        standing = sum((b.standing for b in bars), timedelta())
         tracked = (sitting + standing).total_seconds()
         share = f"{standing.total_seconds() / tracked:.0%}" if tracked else "–"
         average = format_duration(standing / tracked_days) if tracked_days else "–"
