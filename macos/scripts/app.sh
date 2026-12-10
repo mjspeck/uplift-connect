@@ -56,9 +56,25 @@ install)
     scripts/build-app.sh
     quit_app "$installed_id"
     mkdir -p "$(dirname "$installed_app")"
-    rm -rf "$installed_app"
+    # Stage the new bundle, then swap: if the final move fails, put the old one back.
+    staging="${installed_app}.new"
+    rm -rf "$staging"
     # Move rather than copy, so no second installed-variant bundle stays behind in macos/build.
-    mv "build/Uplift Connect.app" "$installed_app"
+    mv "build/Uplift Connect.app" "$staging"
+    if [[ -e "$installed_app" ]]; then
+        backup="${installed_app}.old"
+        rm -rf "$backup"
+        mv "$installed_app" "$backup"
+        if mv "$staging" "$installed_app"; then
+            rm -rf "$backup"
+        else
+            mv "$backup" "$installed_app" || true
+            echo "Install failed; restored previous app at $installed_app" >&2
+            exit 1
+        fi
+    else
+        mv "$staging" "$installed_app"
+    fi
     open "$installed_app"
     echo "Installed $installed_app"
     ;;

@@ -133,6 +133,8 @@ sequenceDiagram
 - A recorder killed without quitting can't close its segment: the row keeps the end time of its last heartbeat, so up to a minute before the kill is lost.
 - A copy that doesn't record reads the time-at-height clock from `UserDefaults`, so its display can lag the recorder's.
 - Two copies of one variant (for example the development builds of two worktrees) don't both receive notifications: a copy launched while another copy of its variant runs shows no height, even after the other quits. Run one development build at a time.
+- A copy that can't open `desk.db` never takes the recorder lock. Restart it after the database is usable again; it does not retry the open on its own.
+- An installed app built before this lock (or a rollback to one) writes usage without checking `tracking.lock`. Install this version before running `app.sh dev`, and stop the development build before rolling the installed app back.
 
 ## Day-to-day commands
 

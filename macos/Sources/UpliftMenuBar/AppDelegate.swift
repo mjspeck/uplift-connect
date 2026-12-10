@@ -67,7 +67,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         presence.start()
         controller.start()
-        role.start()
+        // A copy that can't open desk.db must not take the recorder lock: it would
+        // advertise recording and drop every write until restarted with a working store.
+        if tracker.openError == nil {
+            role.start()
+        }
         // Keeps the time at height current; refresh() is cheap when the option is off.
         let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
@@ -265,7 +269,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private var roleLine: String? {
-        switch (AppVariant.isDevelopmentBuild, role.isRecorder) {
+        if tracker.openError != nil {
+            return AppVariant.isDevelopmentBuild
+                ? "Development build — usage database unavailable"
+                : "Usage database unavailable"
+        }
+        return switch (AppVariant.isDevelopmentBuild, role.isRecorder) {
         case (true, true): "Development build — recording usage"
         case (true, false): "Development build — another copy records usage"
         case (false, true): nil
