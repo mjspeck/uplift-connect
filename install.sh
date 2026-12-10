@@ -206,13 +206,22 @@ main() {
     lock_dir=${HOME}/Library/Caches/uplift-connect/install.lock
     if ! mkdir "$lock_dir" 2>/dev/null; then
         owner=$(cat "$lock_dir/pid" 2>/dev/null || true)
+        # Winner writes pid after mkdir; a missing pid is not proof the owner is dead.
+        if [ -z "$owner" ]; then
+            sleep 1
+            owner=$(cat "$lock_dir/pid" 2>/dev/null || true)
+        fi
         if [ -n "$owner" ] && kill -0 "$owner" 2>/dev/null; then
             die "another uplift-connect install is already running"
         fi
-        die "install lock exists at $lock_dir (previous owner pid ${owner:-unknown} is not running). Remove it and re-run:
+        if [ -z "$owner" ]; then
+            die "install lock exists at $lock_dir with no owner pid yet (another install may be starting). Wait for it to finish. If you are sure no installer is running: stop starting new ones, then remove the lock and re-run:
+  rm -rf \"$lock_dir\""
+        fi
+        die "install lock exists at $lock_dir (previous owner pid $owner is not running). Stop any uplift-connect installers and do not start new ones, then remove the lock and re-run:
   rm -rf \"$lock_dir\""
     fi
-    echo $$ >"$lock_dir/pid"
+    printf '%s\n' "$$" >"$lock_dir/pid"
 
     # PATH as the user's shells see it, before this script adds uv's directory.
     user_path=$PATH
