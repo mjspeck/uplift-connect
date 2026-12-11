@@ -39,6 +39,8 @@ flowchart TB
         dwell["HeightDwell<br/>time at height"]
         ui["Status item and menu"]
         hv["HistoryView<br/>(UpliftHistory)"]
+        intents["MoveDeskToPresetIntent<br/>Siri and Shortcuts"]
+        intents -- "preset command" --> dc
         dc -- height --> ad
         pm -- "present / away" --> ad
         role -- "start / stop recording" --> ad
@@ -52,17 +54,28 @@ flowchart TB
     role -. flock .-> lock[("tracking.lock")]
 ```
 
-| Type              | Module           | Role                                                                                                             |
-| ----------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `DeskController`  | `UpliftMenuBar`  | Connects at launch, reconnects after drops and sleep, parses notifications with `UpliftProtocol`, sends commands |
-| `PresenceMonitor` | `UpliftMenuBar`  | Reports whether the user is at the Mac: screen unlocked, awake, input within 5 minutes                           |
-| `AppVariant`      | `UpliftMenuBar`  | Tells the installed app from a development build and picks the shared `UserDefaults` domain                      |
-| `TrackingRole`    | `UpliftMenuBar`  | Elects the one copy that records usage                                                                           |
-| `UsageTracker`    | `UpliftMenuBar`  | Feeds presence and height into `SegmentWriter` and writes on a background queue, with a 60-second heartbeat      |
-| `SegmentWriter`   | `UpliftTracking` | Pure state machine: a segment is open exactly while the user is present and the height is known                  |
-| `UsageStore`      | `UpliftTracking` | The `segments` table in `~/Library/Application Support/uplift-connect/desk.db`, shared with the Python readers   |
-| `HeightDwell`     | `UpliftTracking` | Time at the current height, saved to `UserDefaults` so a relaunch or another copy continues it                   |
-| `HistoryView`     | `UpliftHistory`  | The history window's charts and totals; `RenderScreenshots` draws the README screenshot with it                  |
+| Type                     | Module           | Role                                                                                                             |
+| ------------------------ | ---------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `DeskController`         | `UpliftMenuBar`  | Connects at launch, reconnects after drops and sleep, parses notifications with `UpliftProtocol`, sends commands |
+| `PresenceMonitor`        | `UpliftMenuBar`  | Reports whether the user is at the Mac: screen unlocked, awake, input within 5 minutes                           |
+| `AppVariant`             | `UpliftMenuBar`  | Tells the installed app from a development build and picks the shared `UserDefaults` domain                      |
+| `TrackingRole`           | `UpliftMenuBar`  | Elects the one copy that records usage                                                                           |
+| `UsageTracker`           | `UpliftMenuBar`  | Feeds presence and height into `SegmentWriter` and writes on a background queue, with a 60-second heartbeat      |
+| `SegmentWriter`          | `UpliftTracking` | Pure state machine: a segment is open exactly while the user is present and the height is known                  |
+| `UsageStore`             | `UpliftTracking` | The `segments` table in `~/Library/Application Support/uplift-connect/desk.db`, shared with the Python readers   |
+| `HeightDwell`            | `UpliftTracking` | Time at the current height, saved to `UserDefaults` so a relaunch or another copy continues it                   |
+| `HistoryView`            | `UpliftHistory`  | The history window's charts and totals; `RenderScreenshots` draws the README screenshot with it                  |
+| `MoveDeskToPresetIntent` | `UpliftMenuBar`  | The Shortcuts action that moves the desk to a preset. Reaches `DeskController` through `AppDependencyManager`    |
+
+### Siri and Shortcuts
+
+The app defines its Shortcuts action with App Intents (`DeskIntents.swift`). macOS doesn't support App Shortcuts, so the app has no built-in Siri phrases; Siri reaches the action through a shortcut the user builds and runs by name. The system runs the intent in the app's own process, launching the app first when it isn't running, and the intent sends the preset through the same `DeskController` as the menu. It calls `performAndWait`, which returns once Bluetooth accepts the command for sending, and throws the reason when the command is dropped: Bluetooth off or denied, the connection attempt failing, the link dropping first, or a Stop overriding it. The adapter doesn't acknowledge commands, so success means sent, not moved. Cancelling the intent withdraws the command only if the cancellation is registered before the sender's last check ahead of the write. Then the desk doesn't move and the intent throws `CancellationError`. A cancellation registered after that check, even before the write, is too late: the command is sent and the intent reports success.
+
+`DeskController` keeps every command that isn't written yet in one queue, which waits for the connection while the desk is disconnected. One sender task writes the queue in order, sending three wake frames before each command except stop. Stop goes to the front of the queue, drops every queued movement, and interrupts the wake delay of the move it replaced, so a preset nobody has sent yet can't run after it and Stop goes out at once. A command leaves the queue when it is written, so the command in its wake delay still gets the drop's real reason, such as Bluetooth turning off or the Mac sleeping. Each sender is tied to one connection: a dropped link ends it, and nothing queued on that link is written after the desk reconnects. Each frame waits for CoreBluetooth: a write without response, which the adapter uses, waits until `canSendWriteWithoutResponse` reports buffer space, and a write with response waits for the acknowledgment. A command counts as sent only once CoreBluetooth has accepted it.
+
+Shortcuts discovers the intents through `Contents/Resources/Metadata.appintents`, not through the binary. Xcode generates that file for an app target, but SwiftPM builds a plain executable, so `build-app.sh` builds with Swift Build, which writes the module's constant values, and runs `appintentsmetadataprocessor` on them ([ADR 0005](adr/0005-app-intents-metadata-from-build-app.md)). Both variants have the action.
+
+`linkd`, the system service that connects Shortcuts and Siri to the app, rejects an app whose signature has no Team ID. `build-app.sh` therefore signs with an Apple Development certificate when the keychain has one, before falling back to the self-signed identity or ad-hoc signing. Builds without that certificate, including CI's and the release's, list the action, but running it fails.
 
 ## The installed app and a development build
 
