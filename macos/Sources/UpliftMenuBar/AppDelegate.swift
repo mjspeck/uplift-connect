@@ -7,7 +7,7 @@ import UpliftTracking
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    private let controller = DeskController()
+    private let controller: DeskController
     private let presence = PresenceMonitor()
     private let tracker = UsageTracker()
     /// Whether this copy records usage and the time at height; see `TrackingRole`.
@@ -38,6 +38,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private static let dwellKey = "heightDwell"
     private static func loadDwell() -> HeightDwell? {
         AppVariant.defaults.data(forKey: dwellKey).flatMap { try? JSONDecoder().decode(HeightDwell.self, from: $0) }
+    }
+
+    init(controller: DeskController) {
+        self.controller = controller
+        super.init()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

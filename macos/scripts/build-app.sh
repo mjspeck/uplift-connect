@@ -3,8 +3,9 @@
 # With --dev, builds the development variant instead: macos/build/Uplift Connect Dev.app, bundle
 # identifier com.mattspeck.uplift-connect.dev, which can run next to the installed app (see
 # docs/adr/0002-lock-elected-usage-recorder.md).
-# Signs with the "Uplift Connect Local Signing" identity (see create-signing-identity.sh) when it exists,
-# so macOS keeps the app's Bluetooth permission across rebuilds; otherwise signs ad-hoc.
+# Signs with an Apple Development certificate when the keychain has one, else with the "Uplift Connect
+# Local Signing" identity (see create-signing-identity.sh), so macOS keeps the app's Bluetooth permission
+# across rebuilds; otherwise signs ad-hoc. Siri and Shortcuts run the app's actions only with the first.
 # --universal builds for both Apple silicon and Intel Macs, as release.yml does for the published app.
 # Needs Xcode 26 or later: its actool compiles the app icon, an Icon Composer document (Resources/AppIcon.icon).
 set -euo pipefail
@@ -15,7 +16,9 @@ product=UpliftMenuBar
 name="Uplift Connect"
 bundle_id=com.mattspeck.uplift-connect
 dev=false
-swift_args=(-c release)
+# Swift Build emits the constant values that Metadata.appintents is generated from; the older
+# native build system doesn't.
+swift_args=(-c release --build-system swiftbuild)
 for arg in "$@"; do
     case $arg in
         --dev)
@@ -87,10 +90,42 @@ fi
 swift build "${swift_args[@]}" --product "$product"
 bin_dir=$(swift build "${swift_args[@]}" --show-bin-path)
 
+# Siri and Shortcuts find the app's intents (Sources/UpliftMenuBar/DeskIntents.swift) through
+# Contents/Resources/Metadata.appintents. Xcode generates it for an app target; SwiftPM builds a plain
+# executable, so generate it here from the constant values Swift Build wrote while compiling the
+# module. Every build includes the host architecture, and the metadata doesn't depend on it. The
+# intermediates' layout differs between Swift Build versions, so search for the module's source list.
+arch=$(uname -m)
+intermediates="$(dirname "$(dirname "$bin_dir")")/Intermediates.noindex"
+intents_dir=$(mktemp -d "${TMPDIR:-/tmp}/uplift-connect-intents.XXXXXX")
+trap 'rm -rf "$icon_dir" "$intents_dir"' EXIT
+source_list=$(find "$intermediates/$product.build/Release" -path "*/Objects-normal/$arch/$product.SwiftFileList" 2>/dev/null | head -n1)
+if [[ -n $source_list ]]; then
+    find "$(dirname "$source_list")" -maxdepth 1 -name '*.swiftconstvalues' > "$intents_dir/const-values.list"
+fi
+if [[ -z $source_list || ! -s $intents_dir/const-values.list ]]; then
+    echo "no App Intents constant values for $product ($arch) in $intermediates; Swift Build wrote:" >&2
+    find "$intermediates" -path '*/Release/*' \( -name '*.swiftconstvalues' -o -name '*.SwiftFileList' \) >&2 || true
+    exit 1
+fi
+swiftc=$(xcrun --find swiftc)
+if ! intents_log=$(xcrun appintentsmetadataprocessor --output "$intents_dir" \
+    --toolchain-dir "${swiftc%/usr/bin/swiftc}" --module-name "$product" \
+    --sdk-root "$(xcrun --sdk macosx --show-sdk-path)" \
+    --xcode-version "$(xcodebuild -version | awk '/^Build version/ {print $3}')" \
+    --platform-family macOS --deployment-target "$min_macos" --target-triple "$arch-apple-macos$min_macos" \
+    --source-file-list "$source_list" --swift-const-vals-list "$intents_dir/const-values.list" 2>&1) ||
+    [[ ! -f $intents_dir/Metadata.appintents/extract.actionsdata ]]; then
+    printf '%s\n' "$intents_log" >&2
+    echo "appintentsmetadataprocessor could not generate Metadata.appintents" >&2
+    exit 1
+fi
+
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin_dir/$product" "$app/Contents/MacOS/$product"
 cp "$icon_dir/compiled/Assets.car" "$icon_dir/compiled/AppIcon.icns" "$app/Contents/Resources/"
+cp -R "$intents_dir/Metadata.appintents" "$app/Contents/Resources/"
 
 cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -130,8 +165,15 @@ cat > "$app/Contents/Info.plist" <<EOF
 EOF
 plutil -lint "$app/Contents/Info.plist" >/dev/null
 
-# The self-signed identity isn't trusted, so codesign only finds it by its SHA-1 hash, not its name.
-identity=$(security find-identity -p codesigning | awk '/"Uplift Connect Local Signing"/ {print $2; exit}')
+# Siri and Shortcuts run the app's actions only when its signature carries a Team ID: linkd rejects
+# the app otherwise. An Apple Development certificate has one; the self-signed identity and ad-hoc
+# signing don't. The self-signed identity isn't trusted, so codesign only finds it by its SHA-1 hash.
+identity=$(security find-identity -v -p codesigning | awk '/"Apple Development: / {print $2; exit}')
+if [[ -z $identity ]]; then
+    identity=$(security find-identity -p codesigning | awk '/"Uplift Connect Local Signing"/ {print $2; exit}')
+    echo "warning: no Apple Development certificate; Siri and Shortcuts can't run this build's actions." >&2
+    echo "         Add one in Xcode › Settings › Accounts › Manage Certificates (a free Apple ID works)." >&2
+fi
 if [[ -n $identity ]]; then
     codesign --force -s "$identity" "$app"
 else
