@@ -20,7 +20,7 @@ Control your **Uplift standing desk from your Mac** over its Bluetooth adapter, 
 > [!IMPORTANT]
 > **Unofficial.** uplift-connect is an independent project. It is not made, endorsed, or supported by UPLIFT Desk, and its author is not affiliated with UPLIFT Desk in any way. The Bluetooth protocol it uses was worked out by observing the desk, not from official documentation, so a firmware update could break it. For help with your desk, contact UPLIFT Desk; for help with this project, [open an issue](https://github.com/mjspeck/uplift-connect/issues).
 
-- **Menu-bar app**: current height at a glance, one-click presets, and a chart of your sitting/standing history.
+- **Menu-bar app**: current height at a glance, one-click presets, a chart of your sitting/standing history, and a [standing goal](#standing-goals) with an optional reminder to stand up.
 - **`uplift` CLI**: move the desk, read its height, and browse your history in an interactive terminal chart.
 - **MCP server**: let an AI agent read the height, move the desk, and answer "how much did I stand this week?"
 - **Python API**: `async with Desk.connect() as desk: await desk.move_to_height(41)`.
@@ -91,6 +91,7 @@ The status item shows the desk height (e.g. `41.4″`), and optionally how long 
 | Preset 1–4                                                              | Same as the keypad's memory buttons (shortcuts `1`–`4` while the menu is open)                                                                                                                                                              |
 | Nudge Up / Nudge Down                                                   | One ~1.3″ step (`k` / `j`)                                                                                                                                                                                                                  |
 | Stop                                                                    | Halt any movement (`.`)                                                                                                                                                                                                                     |
+| Standing Goal                                                           | Pick a [preset](#standing-goals) or **Custom…**; the Today line then shows progress (`Standing 1h 05m / 2h 00m · 26% / 25%`). **Remind Me to Stand Up** notifies you once a sitting stretch passes the goal's limit                         |
 | Show Time at Height                                                     | Add the time at the current height to the menu bar. It restarts when the desk moves or when you come back from a break of 15 minutes or more (screen locked, Mac asleep, idle, Quit, or the app being killed); it survives short relaunches |
 | Pause Tracking Without External Display                                 | Count you as away while no external display is connected, so time on the laptop away from the desk isn't recorded. A monitor that is asleep or mirroring still counts as connected. Off by default; hover over it for a summary             |
 | Open at Login                                                           | Start the app when you log in, so tracking never misses a day. Not in the development build                                                                                                                                                 |
@@ -98,7 +99,9 @@ The status item shows the desk height (e.g. `41.4″`), and optionally how long 
 
 The **history window** charts sitting vs standing time hour by hour for today, or per day for the last 7, 30, or 90 days, a year, or any custom date range, with sitting, standing, and total time at the desk, standing share, and average standing time per tracked day. Ranges longer than about three months are shown per week.
 
-Switch **Totals | Timeline** to see _when_ you sat and stood instead: one row per day on a 00:00–24:00 axis, with a blue block for each stretch of sitting, a green one for standing, and blank space while you were away. Hover over a block for its start, end, duration, and height. Spans across midnight continue on the next day's row, and daylight-saving days stay on the clock: a skipped hour stays blank, and a repeated hour is drawn twice over the same stretch. The timeline covers ranges of up to 31 days; longer ranges show totals. The window remembers the choice.
+With a [standing goal](#standing-goals), the per-day chart stacks standing time at the bottom of each bar, draws the goal's daily standing time as a dashed line, marks each day that met the goal with ✓, and counts the days met.
+
+Switch **Totals | Timeline** to see _when_ you sat and stood instead: one row per day on a 00:00–24:00 axis, with a blue block for each stretch of sitting, a green one for standing, and blank space while you were away. Hover over a block for its start, end, duration, and height. Spans across midnight continue on the next day's row, and daylight-saving days stay on the clock: a skipped hour stays blank, and a repeated hour is drawn twice over the same stretch. The timeline covers ranges of up to 31 days; longer ranges show totals, and days that met the goal have ✓ after their date. The window remembers the choice.
 
 ### Siri and Shortcuts
 
@@ -116,7 +119,11 @@ uplift up                   # one ~1.3" step (also: down)
 uplift stop
 uplift watch                # print every height change, including keypad moves
 uplift history              # interactive sitting/standing chart
-uplift report --days 7      # the same totals as a plain table
+uplift report --days 7      # the same totals as a plain table, with a Goal column
+uplift goal                 # the standing goal and today's progress
+uplift goal presets         # the preset goals
+uplift goal set balanced    # a preset; add --standing 3h, --share 40, or --sit-limit 45m to change a target
+uplift goal clear
 ```
 
 In `uplift history`, press `t` for today (hour by hour), `1`–`4` for 7 days / 30 days / 90 days / 1 year, `c` to type a custom `YYYY-MM-DD` range (Enter to apply, Esc to close), `v` to switch between totals and the timeline (up to 31 days, one row per day, one column per few minutes), `r` to refresh, and `q` to quit.
@@ -132,15 +139,18 @@ claude mcp add uplift-desk -- uplift-mcp                                        
 claude mcp add uplift-desk -- uv --directory /path/to/uplift-connect run uplift-mcp  # from a source checkout without uv tool install
 ```
 
-| Tool                  | Description                                              |
-| --------------------- | -------------------------------------------------------- |
-| `get_desk_height`     | Current height in inches                                 |
-| `move_desk_to_preset` | Go to preset 1–4                                         |
-| `move_desk_to_height` | Go to a height between 20″ and 55″                       |
-| `nudge_desk`          | One step up or down                                      |
-| `get_desk_usage`      | Sitting and standing minutes per day for the last N days |
+| Tool                  | Description                                                                                 |
+| --------------------- | ------------------------------------------------------------------------------------------- |
+| `get_desk_height`     | Current height in inches                                                                    |
+| `move_desk_to_preset` | Go to preset 1–4                                                                            |
+| `move_desk_to_height` | Go to a height between 20″ and 55″                                                          |
+| `nudge_desk`          | One step up or down                                                                         |
+| `get_desk_usage`      | Sitting and standing minutes per day for the last N days, and whether each day met the goal |
+| `get_standing_goal`   | The standing goal and the presets                                                           |
+| `set_standing_goal`   | Set the goal from a preset, custom targets, or both                                         |
+| `clear_standing_goal` | Remove the goal                                                                             |
 
-Movement tools wait until the desk stops and return the final height. The server tells agents to move the desk only when you ask.
+Movement tools wait until the desk stops and return the final height. The server tells agents to move the desk, or change the goal, only when you ask.
 
 ## Python API
 
@@ -165,7 +175,27 @@ async def main():
 asyncio.run(main())
 ```
 
-Usage data: `uplift_connect.usage.daily_usage(days=7)` and `usage_between(first, last)` return per-day `sitting` / `standing` durations; `timeline(first, last)` returns each day's spans, placed on the clock.
+Usage data: `uplift_connect.usage.daily_usage(days=7)` and `usage_between(first, last)` return per-day `sitting` / `standing` durations; `timeline(first, last)` returns each day's spans, placed on the clock. `uplift_connect.goals.read_goal()` returns the standing goal, and its `met(sitting, standing)` judges a day.
+
+## Standing goals
+
+A standing goal sets up to three targets: **standing time** each day, **standing share** of the time tracked that day, and the **longest sitting stretch**. A day meets the goal when it reaches the standing time and the standing share. The sitting limit doesn't decide that; it drives the reminder. Days with no tracked time aren't judged, and today counts as "behind" until it meets the goal.
+
+Set the goal from the menu bar's **Standing Goal** submenu, with `uplift goal set`, or through the MCP server. All three read and write the same goal, so a change in one shows in the others. Every day is judged against the current goal, so changing it re-judges your whole history.
+
+Ergonomics guidance has no single agreed ratio. Researchers commonly point to a 1:1 to 1:3 stand-to-sit balance, changing position every 30 to 60 minutes. Changing position often matters more than standing for hours, which can cause low back pain, leg fatigue, and sore feet. The presets follow that guidance. Each one's daily standing time is its share of an 8-hour workday.
+
+| Preset (`uplift goal set …`) | Standing a day | Standing share | Sit at most | Based on                                                                                                                                                                                                    |
+| ---------------------------- | -------------- | -------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Getting started (`starter`)  | 1h 20m         | 17%            | 50 min      | Start with 10 to 20 minutes standing an hour and add a few minutes each week ([Uplift](https://www.upliftdesk.com/standing-desk-news-product-info-health-tips-uplift-desk-blog/sitting-to-standing-ratio/)) |
+| 1:3 (`waterloo`)             | 2h 00m         | 25%            | 45 min      | 15 minutes standing per 45 sitting, 2 to 4 hours a workday ([University of Waterloo](https://uwaterloo.ca/news/how-long-should-you-stand-rather-sit-your-work-station))                                     |
+| 20-8-2 (`cornell`)           | 2h 08m         | 27%            | 20 min      | Every 30 minutes: sit 20, stand 8, move 2 ([Upwise](https://upwiseposture.com/blog/posts/sit-stand-cycling-ratio.html), after Cornell ergonomics guidance)                                                  |
+| Over 40 (`over-40`)          | 3h 12m         | 40%            | 36 min      | 24 minutes standing per 36 sitting, gentler than 1:1 over age 40 ([Luxor](https://www.luxorworkspaces.com/blog/ideal-sitting-and-standing-ratio/))                                                          |
+| 1:1 balanced (`balanced`)    | 4h 00m         | 50%            | 30 min      | Alternate 30 minutes standing and 30 sitting ([iMovR](https://www.imovr.com/pages/what-is-the-ideal-sit-stand-ratio))                                                                                       |
+
+For a custom goal, choose **Custom…** in the submenu, or give the targets to `uplift goal set`. For example, `uplift goal set --standing 2h --share 30 --sit-limit 1h` sets all three, and `uplift goal set waterloo --sit-limit 30m` starts from a preset and changes one target. Times are rounded to whole minutes and the share to tenths of a percent. A goal with only a sitting limit drives the reminder but doesn't judge days.
+
+**Remind Me to Stand Up** sends a macOS notification once a sitting stretch passes the goal's limit, once per stretch, and only while you're at the Mac. The stretch runs from when you last sat down, through moves between sitting heights, and restarts after a break of 15 minutes or more. Reminders are off until you turn them on. Focus modes silence them like any other notification. Only the copy of the app that records usage sends them. A build run with `swift run` has no bundle identifier, so it can't send notifications and hides the item.
 
 ## How tracking works
 
@@ -173,7 +203,7 @@ The menu-bar app stays connected to the desk and records how long it spends at e
 
 A height of **34.5″ or more counts as standing**. Classification happens when a report is built, so `uplift report --threshold 38` re-sorts your whole history.
 
-The log lives in `~/Library/Application Support/uplift-connect/desk.db` (SQLite, table `segments(start, end, height_in)`) and never leaves your Mac.
+The log lives in `~/Library/Application Support/uplift-connect/desk.db` (SQLite, table `segments(start, end, height_in)`) and never leaves your Mac. The standing goal is the one row of its `standing_goal` table.
 
 ## Troubleshooting
 

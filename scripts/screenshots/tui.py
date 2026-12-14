@@ -25,6 +25,7 @@ os.environ.pop("NO_COLOR", None)
 os.environ["COLORTERM"] = "truecolor"
 
 # Imported after the environment is set.
+from uplift_connect.goals import preset, write_goal
 from uplift_connect.history_tui import HistoryApp
 
 TODAY = date(2026, 12, 8)
@@ -34,7 +35,8 @@ EMBEDDED_FAMILY = "Fira Code Screenshot"
 
 
 def make_sample_log(path: Path) -> None:
-    """Weekdays only, four sit/stand cycles a day from 9:00, for 200 days before ``TODAY``."""
+    """Weekdays only, four sit/stand cycles a day from 9:00, for 200 days before ``TODAY``, and the 1:3 goal."""
+    write_goal(preset("waterloo").goal, path)
     rng = random.Random(4)  # noqa: S311  # sample data, not security
     with closing(sqlite3.connect(path)) as db, db:
         db.execute('CREATE TABLE segments (id INTEGER PRIMARY KEY, start REAL, "end" REAL, height_in REAL)')

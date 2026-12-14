@@ -9,3 +9,4 @@ Each file records one architecture decision: the context, the decision, the alte
 | [0003](0003-dwell-heartbeat-restarts-after-kill.md) | A heartbeat in the saved time-at-height clock makes a killed recorder's downtime a break                  | Accepted |
 | [0004](0004-icon-composer-app-icon.md)              | The app icon is an Icon Composer document that build-app.sh compiles with actool                          | Accepted |
 | [0005](0005-app-intents-metadata-from-build-app.md) | build-app.sh generates the App Intents metadata that Siri and Shortcuts read                              | Accepted |
+| [0006](0006-standing-goal-in-desk-db.md)            | The standing goal is one row in desk.db, and every day is judged against it                               | Accepted |

@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta
 from textual.widgets import Static
 from textual_plotext import PlotextPlot
 
+from uplift_connect.goals import StandingGoal, write_goal
 from uplift_connect.history_tui import HistoryApp, TimelineChart, _hour_labels, timeline_cells
 from uplift_connect.usage import HourUsage, TimelineSpan
 
@@ -95,6 +96,52 @@ def test_toggle_shows_the_timeline_up_to_31_days(tmp_path):
     assert asyncio.run(shown_after("v", "2")) == (True, False)
     assert asyncio.run(shown_after("v", "3")) == (False, True)  # 90 days fall back to totals
     assert asyncio.run(shown_after("v", "v")) == (False, True)
+
+
+def test_goal_marks_met_days_and_counts_finished_ones(tmp_path):
+    db = empty_log(tmp_path)
+    with closing(sqlite3.connect(db)) as con, con:
+        con.executemany(
+            'INSERT INTO segments (start, "end", height_in) VALUES (?, ?, ?)',
+            [
+                (datetime(2026, 12, 6, 9).timestamp(), datetime(2026, 12, 6, 11).timestamp(), 41.4),  # met
+                (datetime(2026, 12, 7, 9).timestamp(), datetime(2026, 12, 7, 10).timestamp(), 41.4),  # missed
+                (datetime(2026, 12, 8, 9).timestamp(), datetime(2026, 12, 8, 9, 30).timestamp(), 41.4),  # today: behind
+            ],
+        )
+    write_goal(StandingGoal(daily_standing=timedelta(hours=2)), db)
+
+    async def shown() -> tuple[set[date], str]:
+        app = HistoryApp(db_path=db, today=date(2026, 12, 8))
+        async with app.run_test() as pilot:
+            await pilot.press("v")
+            return app.query_one(TimelineChart).met, str(app.query_one("#summary").render())
+
+    met, summary = asyncio.run(shown())
+    assert met == {date(2026, 12, 6)}
+    assert "met 1 of 2 days" in summary
+    assert "✓ met" in summary and "line:" not in summary  # the timeline draws marks, not the goal line
+
+
+def test_a_sitting_limit_alone_says_days_are_not_judged(tmp_path):
+    db = empty_log(tmp_path)
+    with closing(sqlite3.connect(db)) as con, con:
+        con.execute(
+            'INSERT INTO segments (start, "end", height_in) VALUES (?, ?, ?)',
+            (datetime(2026, 12, 8, 9).timestamp(), datetime(2026, 12, 8, 11).timestamp(), 30.0),
+        )
+    write_goal(StandingGoal(sitting_limit=timedelta(minutes=45)), db)
+
+    async def summary(*keys: str) -> str:
+        app = HistoryApp(db_path=db, today=date(2026, 12, 8))
+        async with app.run_test() as pilot:
+            await pilot.press(*keys)
+            return str(app.query_one("#summary").render())
+
+    for keys in [(), ("t",)]:
+        text = asyncio.run(summary(*keys))
+        assert "days aren't judged" in text
+        assert "no tracked time" not in text and "✓ met" not in text
 
 
 def test_reload_error_clears_a_previous_timeline(tmp_path):

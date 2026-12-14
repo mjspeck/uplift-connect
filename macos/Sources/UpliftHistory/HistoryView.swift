@@ -72,17 +72,21 @@ public struct HistoryView: View {
     let loadDays: (Date, Date) throws -> [UsageBucket]
     let loadHours: (Date) throws -> [UsageBucket]
     let loadTimeline: (Date, Date) throws -> [TimelineDay]
+    let loadGoal: () throws -> StandingGoal?
 
     /// `loadDays` returns per-day buckets for a date range; `loadHours` returns per-hour
-    /// buckets for one day; `loadTimeline` returns each day's spans for a date range.
+    /// buckets for one day; `loadTimeline` returns each day's spans for a date range;
+    /// `loadGoal` returns the standing goal, if one is set.
     public init(
         loadDays: @escaping (Date, Date) throws -> [UsageBucket],
         loadHours: @escaping (Date) throws -> [UsageBucket],
-        loadTimeline: @escaping (Date, Date) throws -> [TimelineDay]
+        loadTimeline: @escaping (Date, Date) throws -> [TimelineDay],
+        loadGoal: @escaping () throws -> StandingGoal?
     ) {
         self.loadDays = loadDays
         self.loadHours = loadHours
         self.loadTimeline = loadTimeline
+        self.loadGoal = loadGoal
     }
 
     @State private var range: Range = .week
@@ -90,6 +94,7 @@ public struct HistoryView: View {
     @State private var customEnd = Date.now
     @State private var usage: [UsageBucket] = []
     @State private var timeline: [TimelineDay] = []
+    @State private var goal: StandingGoal?
     @State private var hover: Hover?
     @State private var error: String?
     @AppStorage("historyStyle") private var style: Style = .totals
@@ -180,24 +185,72 @@ public struct HistoryView: View {
 
     private var chart: some View {
         let grouping = grouping
+        // Days are judged against the goal; hours and weeks aren't.
+        let dailyGoal = grouping == .day ? goal : nil
         return Chart {
             ForEach(usage) { bucket in
-                BarMark(
-                    x: .value("Time", bucket.start, unit: grouping.unit),
-                    y: .value("Amount", bucket.totals.sitting / grouping.scale)
-                )
-                .foregroundStyle(by: .value("Posture", "Sitting"))
+                // Standing at the bottom, so it reads against the goal line.
                 BarMark(
                     x: .value("Time", bucket.start, unit: grouping.unit),
                     y: .value("Amount", bucket.totals.standing / grouping.scale)
                 )
                 .foregroundStyle(by: .value("Posture", "Standing"))
+                BarMark(
+                    x: .value("Time", bucket.start, unit: grouping.unit),
+                    y: .value("Amount", bucket.totals.sitting / grouping.scale)
+                )
+                .foregroundStyle(by: .value("Posture", "Sitting"))
+                .annotation(position: .top, spacing: 2) {
+                    if dailyGoal?.isMet(by: bucket.totals) == true {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.caption)
+                            .foregroundStyle(.green)
+                            .accessibilityLabel("Met the goal")
+                    }
+                }
+            }
+            if let target = dailyGoal?.dailyStanding {
+                RuleMark(y: .value("Goal", target / grouping.scale))
+                    .foregroundStyle(.green)
+                    .lineStyle(Self.goalLineStyle)
             }
         }
         .chartForegroundStyleScale(["Sitting": Color.blue, "Standing": Color.green])
         .chartYAxisLabel(grouping.axisLabel)
-        .chartLegend(position: .top, alignment: .leading)
+        .chartLegend(position: .top, alignment: .leading) { legend(goal: dailyGoal) }
         .frame(minHeight: 260)
+    }
+
+    private static let goalLineStyle = StrokeStyle(lineWidth: 1, dash: [5, 3])
+
+    /// Sitting and Standing, plus the goal line and the met mark when the chart shows them.
+    private func legend(goal: StandingGoal?) -> some View {
+        HStack(spacing: 16) {
+            legendItem("Sitting") { Circle().fill(.blue).frame(width: 8, height: 8) }
+            legendItem("Standing") { Circle().fill(.green).frame(width: 8, height: 8) }
+            if let target = goal?.dailyStanding {
+                legendItem("Goal: \(UsageTotals.durationString(target)) standing") {
+                    Path { $0.addLines([CGPoint(x: 0, y: 1), CGPoint(x: 16, y: 1)]) }
+                        .stroke(.green, style: Self.goalLineStyle)
+                        .frame(width: 16, height: 2)
+                }
+            }
+            if goal?.judgesDays == true {
+                legendItem("Met the goal") {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                }
+            }
+        }
+        .font(.callout)
+        // A Color, not the hierarchical `.secondary`, which the chart tints with its accent.
+        .foregroundStyle(Color.secondary)
+    }
+
+    private func legendItem(_ title: String, @ViewBuilder symbol: () -> some View) -> some View {
+        HStack(spacing: 5) {
+            symbol()
+            Text(title)
+        }
     }
 
     private var summary: some View {
@@ -208,13 +261,49 @@ public struct HistoryView: View {
         let trackedDays = grouping == .hour
             ? (tracked > 0 ? 1 : 0)
             : usage.filter { $0.totals.sitting + $0.totals.standing > 0 }.count
-        return HStack(spacing: 28) {
-            stat("Sitting", UsageTotals.durationString(sitting))
-            stat("Standing", UsageTotals.durationString(standing))
-            stat("Total Time at Desk", UsageTotals.durationString(tracked))
-            stat("Standing share", tracked > 0 ? (standing / tracked).formatted(.percent.precision(.fractionLength(0))) : "–")
-            stat("Avg standing / tracked day", trackedDays > 0 ? UsageTotals.durationString(standing / Double(trackedDays)) : "–")
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 28) {
+                stat("Sitting", UsageTotals.durationString(sitting))
+                stat("Standing", UsageTotals.durationString(standing))
+                stat("Total Time at Desk", UsageTotals.durationString(tracked))
+                stat("Standing share", tracked > 0 ? (standing / tracked).formatted(.percent.precision(.fractionLength(0))) : "–")
+                stat("Avg standing / tracked day", trackedDays > 0 ? UsageTotals.durationString(standing / Double(trackedDays)) : "–")
+            }
+            if let goal {
+                // A sitting limit alone drives the reminder and doesn't judge days.
+                stat("Goal: \(goal.name)", goal.judgesDays ? goalProgress(goal) : "Not judged")
+                    .help(goal.summary)
+            }
         }
+    }
+
+    /// `Met` or `Behind` for today; `4 of 6 days` met for a range, leaving out today while it
+    /// hasn't met the goal yet. Judged from the data the chart shows, so it agrees with the ✓ marks.
+    private func goalProgress(_ goal: StandingGoal) -> String {
+        let today = Calendar.current.startOfDay(for: .now)
+        let days: [(start: Date, totals: UsageTotals)] =
+            if showsTimeline {
+                timeline.map { ($0.start, $0.totals()) }
+            } else if grouping == .hour {
+                [(today, UsageTotals(
+                    sitting: usage.reduce(0) { $0 + $1.totals.sitting },
+                    standing: usage.reduce(0) { $0 + $1.totals.standing }
+                ))]
+            } else {
+                usage.map { ($0.start, $0.totals) }
+            }
+        if range == .today {
+            return switch days.first.flatMap({ goal.isMet(by: $0.totals) }) {
+            case true?: "Met"
+            case false?: "Behind"
+            case nil: "–"
+            }
+        }
+        let judged = days.compactMap { day -> Bool? in
+            let met = goal.isMet(by: day.totals)
+            return met == false && day.start == today ? nil : met
+        }
+        return judged.isEmpty ? "–" : "\(judged.filter { $0 }.count) of \(judged.count) days"
     }
 
     private func stat(_ label: String, _ value: String) -> some View {
@@ -228,6 +317,7 @@ public struct HistoryView: View {
         do {
             usage = range == .today ? try loadHours(.now) : try loadDays(interval.start, interval.end)
             timeline = showsTimeline ? try loadTimeline(interval.start, interval.end) : []
+            goal = try loadGoal()
             hover = nil
             error = nil
         } catch {
@@ -256,7 +346,8 @@ public struct HistoryView: View {
 
     private var timelineChart: some View {
         let rows: [TimelineRow] = timeline.map { day in
-            TimelineRow(label: day.start.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()), day: day)
+            let label = day.start.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+            return TimelineRow(label: goal?.isMet(by: day.totals()) == true ? "\(label) ✓" : label, day: day)
         }
         let labels: [String] = rows.map(\.label)
         let rowCount = CGFloat(rows.count)

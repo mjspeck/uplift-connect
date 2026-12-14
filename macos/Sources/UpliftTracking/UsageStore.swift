@@ -59,6 +59,62 @@ public final class UsageStore: @unchecked Sendable {
               heartbeat REAL NOT NULL
             )
             """)
+        // The standing goal, written by any copy of the app and by the Python CLI and MCP server.
+        try execute("""
+            CREATE TABLE IF NOT EXISTS standing_goal (
+              id INTEGER PRIMARY KEY CHECK (id = 1),
+              preset TEXT,
+              daily_standing_min REAL,
+              standing_share REAL,
+              sitting_limit_min REAL,
+              set_at REAL NOT NULL
+            )
+            """)
+    }
+
+    /// The current standing goal, or nil when none is set.
+    public func standingGoal() throws -> StandingGoal? {
+        let statement = try prepare(
+            "SELECT preset, daily_standing_min, standing_share, sitting_limit_min FROM standing_goal WHERE id = 1"
+        )
+        defer { sqlite3_finalize(statement) }
+        switch sqlite3_step(statement) {
+        case SQLITE_ROW:
+            func real(_ column: Int32) -> Double? {
+                sqlite3_column_type(statement, column) == SQLITE_NULL ? nil : sqlite3_column_double(statement, column)
+            }
+            return StandingGoal(
+                dailyStanding: real(1).map { $0 * 60 },
+                standingShare: real(2),
+                sittingLimit: real(3).map { $0 * 60 },
+                preset: sqlite3_column_text(statement, 0).map { String(cString: $0) }
+            )
+        case SQLITE_DONE:
+            return nil
+        default:
+            throw lastError()
+        }
+    }
+
+    /// Sets the standing goal, or clears it when `goal` is nil.
+    public func setStandingGoal(_ goal: StandingGoal?, at time: Date) throws {
+        guard let goal else {
+            try execute("DELETE FROM standing_goal")
+            return
+        }
+        guard goal.isValid else { throw UsageStoreError(description: "A goal needs at least one target, each above zero") }
+        try execute(
+            """
+            INSERT OR REPLACE INTO standing_goal
+              (id, preset, daily_standing_min, standing_share, sitting_limit_min, set_at)
+            VALUES (1, ?1, ?2, ?3, ?4, ?5)
+            """,
+            goal.preset.map(Value.text) ?? .null,
+            goal.dailyStanding.map { .real($0 / 60) } ?? .null,
+            goal.standingShare.map(Value.real) ?? .null,
+            goal.sittingLimit.map { .real($0 / 60) } ?? .null,
+            .real(time.timeIntervalSince1970)
+        )
     }
 
     /// Drops a `live` marker left by a crashed previous recorder. Call only after acquiring the
@@ -184,7 +240,12 @@ public final class UsageStore: @unchecked Sendable {
     private enum Value {
         case real(Double)
         case integer(Int64)
+        case text(String)
+        case null
     }
+
+    /// Tells SQLite to copy bound text before the call returns.
+    private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
     private func execute(_ sql: String, _ values: Value...) throws {
         let statement = try prepare(sql, values)
@@ -206,6 +267,8 @@ public final class UsageStore: @unchecked Sendable {
             let code = switch value {
             case .real(let number): sqlite3_bind_double(statement, index, number)
             case .integer(let number): sqlite3_bind_int64(statement, index, number)
+            case .text(let string): sqlite3_bind_text(statement, index, string, -1, Self.transient)
+            case .null: sqlite3_bind_null(statement, index)
             }
             guard code == SQLITE_OK else {
                 sqlite3_finalize(statement)

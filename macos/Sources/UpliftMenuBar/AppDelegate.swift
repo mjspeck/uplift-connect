@@ -1,9 +1,13 @@
 import AppKit
+import OSLog
 import ServiceManagement
 import SwiftUI
 import UpliftHistory
 import UpliftProtocol
 import UpliftTracking
+import UserNotifications
+
+private let log = Logger(subsystem: "com.mattspeck.uplift-connect", category: "goal")
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -21,9 +25,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let openAtLoginItem = NSMenuItem(title: "Open at Login", action: nil, keyEquivalent: "")
     private let timeAtHeightItem = NSMenuItem(title: "Show Time at Height", action: nil, keyEquivalent: "")
     private let externalDisplayItem = NSMenuItem(title: "Pause Tracking Without External Display", action: nil, keyEquivalent: "")
-    /// Result of the last Open at Login change, shown in the status line until the menu has shown it.
-    private var loginItemMessage: String?
-    private var shownLoginItemMessage: String?
+    private let goalItem = NSMenuItem(title: "Standing Goal", action: nil, keyEquivalent: "")
+    private let noGoalItem = NSMenuItem(title: "None", action: nil, keyEquivalent: "")
+    private let customGoalItem = NSMenuItem(title: "Custom…", action: nil, keyEquivalent: "")
+    private let reminderItem = NSMenuItem(title: "Remind Me to Stand Up", action: nil, keyEquivalent: "")
+    private var goalWindow: NSWindow?
+    /// The standing goal as last read from desk.db: on launch, when the menu opens, every 30
+    /// seconds while reminders are on, and when this copy sets it.
+    private var goal: StandingGoal? {
+        didSet { goalRevision += 1 }
+    }
+    /// Counts changes to `goal`, so a background read that started before one is dropped.
+    private var goalRevision = 0
+    /// Result of the last Open at Login or reminder change, shown in the status line until the menu has shown it.
+    private var statusMessage: String?
+    private var shownStatusMessage: String?
     /// The time at height. Each launch starts from the clock the previous run saved, so
     /// presence events and quitting update it in full before the first height arrives.
     /// Only the recorder changes and saves it; other copies show the recorder's saved clock.
@@ -41,6 +57,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         get { AppVariant.defaults.bool(forKey: Self.requireExternalDisplayKey) }
         set { AppVariant.defaults.set(newValue, forKey: Self.requireExternalDisplayKey) }
     }
+
+    private static let remindersKey = "standReminders"
+    private var remindersOn: Bool {
+        get { AppVariant.defaults.bool(forKey: Self.remindersKey) }
+        set { AppVariant.defaults.set(newValue, forKey: Self.remindersKey) }
+    }
+
+    /// The sitting stretch (its start) the last delivered reminder was for, so each stretch gets one.
+    /// Saved, so a relaunch or a new recorder doesn't remind again for the same stretch.
+    private static let remindedStretchKey = "remindedSittingStretch"
+    private var remindedStretch: Date? {
+        get { AppVariant.defaults.object(forKey: Self.remindedStretchKey) as? Date }
+        set { AppVariant.defaults.set(newValue, forKey: Self.remindedStretchKey) }
+    }
+
+    /// The stretch a reminder is being sent for, and when the send began. Shared, so a recorder
+    /// that takes over mid-send doesn't send the same stretch again. A send that a quit abandons
+    /// leaves it behind, so it counts only for `pendingReminderTimeout`; then a later check retries.
+    private static let pendingStretchKey = "pendingSittingStretch"
+    private static let pendingSinceKey = "pendingSittingStretchSince"
+    private static let pendingReminderTimeout: TimeInterval = 60
+    private var pendingStretch: Date? {
+        get { AppVariant.defaults.object(forKey: Self.pendingStretchKey) as? Date }
+        set {
+            AppVariant.defaults.set(newValue, forKey: Self.pendingStretchKey)
+            AppVariant.defaults.set(newValue == nil ? nil : Date.now, forKey: Self.pendingSinceKey)
+        }
+    }
+
+    private func isPending(_ stretch: Date, at now: Date) -> Bool {
+        guard pendingStretch == stretch, let since = AppVariant.defaults.object(forKey: Self.pendingSinceKey) as? Date
+        else { return false }
+        return now.timeIntervalSince(since) < Self.pendingReminderTimeout
+    }
+
+    /// Notifications need a bundle identifier, which `swift run` doesn't have.
+    private let notificationsAvailable = Bundle.main.bundleIdentifier != nil
 
     private static let dwellKey = "heightDwell"
     private static func loadDwell() -> HeightDwell? {
@@ -78,6 +131,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.refresh()
         }
         presence.requiresExternalDisplay = { [weak self] in self?.requireExternalDisplay ?? false }
+        if notificationsAvailable {
+            UNUserNotificationCenter.current().delegate = self
+        }
+        goal = try? tracker.standingGoal()
         presence.start()
         controller.start()
         // A copy that can't open desk.db must not take the recorder lock: it would
@@ -93,6 +150,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.refresh()
                 if self.role.isRecorder {
                     self.updateDwell { $0.touch(at: .now) }
+                    if self.remindersOn {
+                        // Picks up a goal set from the CLI or another copy, unless this copy
+                        // changed or reread the goal while the read was queued.
+                        let revision = self.goalRevision
+                        self.tracker.readStandingGoal { [weak self] goal in
+                            guard let self, self.goalRevision == revision else { return }
+                            self.goal = goal
+                            self.checkSittingReminder()
+                        }
+                    }
                 }
             }
         }
@@ -160,6 +227,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Locking the screen, sleep, and 5 minutes without keyboard or mouse input still stop it too. \
             A monitor that is asleep or mirroring counts as connected.
             """
+        goalItem.submenu = makeGoalMenu()
+        menu.addItem(goalItem)
         menu.addItem(timeAtHeightItem)
         menu.addItem(externalDisplayItem)
         menu.addItem(openAtLoginItem)
@@ -180,6 +249,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return menu
     }
 
+    /// None, the presets, Custom…, and the reminder switch.
+    private func makeGoalMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        noGoalItem.action = #selector(chooseGoalPreset(_:))
+        menu.addItem(noGoalItem)
+        for preset in StandingGoal.presets {
+            let item = NSMenuItem(
+                title: "\(preset.name) (\(preset.goal.summary))", action: #selector(chooseGoalPreset(_:)), keyEquivalent: ""
+            )
+            item.representedObject = preset.id
+            item.toolTip = preset.detail
+            menu.addItem(item)
+        }
+        customGoalItem.action = #selector(showGoalSettings)
+        menu.addItem(customGoalItem)
+        menu.addItem(.separator())
+        reminderItem.action = #selector(toggleReminders)
+        reminderItem.isHidden = !notificationsAvailable
+        menu.addItem(reminderItem)
+        for item in menu.items where item.action != nil {
+            item.target = self
+        }
+        return menu
+    }
+
     private func action(_ title: String, _ selector: Selector, key: String, symbol: String) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: selector, keyEquivalent: key)
         item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
@@ -188,28 +283,154 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuWillOpen(_ menu: NSMenu) {
         controller.ensureConnected()
-        shownLoginItemMessage = loginItemMessage
+        shownStatusMessage = statusMessage
         openAtLoginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
         timeAtHeightItem.state = showTimeAtHeight ? .on : .off
         externalDisplayItem.state = requireExternalDisplay ? .on : .off
+        do {
+            goal = try tracker.standingGoal()
+        } catch {
+            log.error("Reading the standing goal failed: \(error, privacy: .public)")
+        }
+        updateGoalMenu()
         todayItem.title = todayTitle()
         refresh()
     }
 
     func menuDidClose(_ menu: NSMenu) {
-        if loginItemMessage == shownLoginItemMessage { loginItemMessage = nil }
-        shownLoginItemMessage = nil
+        if statusMessage == shownStatusMessage { statusMessage = nil }
+        shownStatusMessage = nil
     }
 
     private func todayTitle() -> String {
         do {
             let totals = try tracker.todayTotals()
             let sitting = UsageTotals.durationString(totals.sitting)
-            let standing = UsageTotals.durationString(totals.standing)
+            let standing = goal?.progress(totals) ?? "Standing \(UsageTotals.durationString(totals.standing))"
             let total = UsageTotals.durationString(totals.sitting + totals.standing)
-            return "Today: Sitting \(sitting) · Standing \(standing) · Total Time at Desk \(total)"
+            return "Today: Sitting \(sitting) · \(standing) · Total Time at Desk \(total)"
         } catch {
             return "Today: unavailable (\(error))"
+        }
+    }
+
+    /// Checks the current goal's item and describes the reminder.
+    private func updateGoalMenu() {
+        let presetIDs = Set(StandingGoal.presets.map(\.id))
+        noGoalItem.state = goal == nil ? .on : .off
+        for item in goalItem.submenu?.items ?? [] {
+            guard let id = item.representedObject as? String else { continue }
+            item.state = goal?.preset == id ? .on : .off
+        }
+        let isCustom = goal.map { $0.preset.map { !presetIDs.contains($0) } ?? true } ?? false
+        customGoalItem.state = isCustom ? .on : .off
+        customGoalItem.title = isCustom ? "Custom (\(goal?.summary ?? ""))…" : "Custom…"
+        goalItem.title = goal.map { "Standing Goal: \($0.name)" } ?? "Standing Goal"
+        if let limit = goal?.sittingLimit {
+            reminderItem.title = "Remind Me to Stand Up After \(Int((limit / 60).rounded())) min Sitting"
+            reminderItem.isEnabled = true
+        } else {
+            reminderItem.title = "Remind Me to Stand Up (needs a sitting limit)"
+            reminderItem.isEnabled = false
+        }
+        reminderItem.state = remindersOn ? .on : .off
+    }
+
+    @objc private func chooseGoalPreset(_ sender: NSMenuItem) {
+        let id = sender.representedObject as? String
+        saveGoal(StandingGoal.presets.first { $0.id == id }?.goal)
+    }
+
+    @objc private func showGoalSettings() {
+        goalWindow?.close()
+        let view = GoalSettingsView(
+            current: goal,
+            save: { [weak self] goal in
+                // On failure the window stays open, so the user can try again.
+                if self?.saveGoal(goal) == true { self?.goalWindow?.close() }
+            },
+            cancel: { [weak self] in self?.goalWindow?.close() }
+        )
+        let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+        window.title = "Custom Standing Goal"
+        window.styleMask = [.titled, .closable]
+        window.isReleasedWhenClosed = false
+        window.center()
+        goalWindow = window
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    /// Returns whether the goal was saved; on failure the status line says why.
+    @discardableResult
+    private func saveGoal(_ goal: StandingGoal?) -> Bool {
+        defer { refresh() }
+        do {
+            try tracker.setStandingGoal(goal)
+            self.goal = goal
+            // A save that worked replaces an earlier failure; other messages stay.
+            if statusMessage?.hasPrefix(Self.goalSaveFailure) == true { statusMessage = nil }
+            return true
+        } catch {
+            statusMessage = "\(Self.goalSaveFailure): \(error)"
+            return false
+        }
+    }
+
+    private static let goalSaveFailure = "Couldn't save the goal"
+
+    @objc private func toggleReminders() {
+        remindersOn.toggle()
+        guard remindersOn else { return }
+        Task {
+            let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
+            if !granted {
+                statusMessage = "Reminders need permission in System Settings › Notifications › Uplift Connect"
+                refresh()
+            }
+        }
+    }
+
+    /// The sitting stretch (its start) that is past the goal's limit while reminders apply, with the limit.
+    private func dueStretch(at now: Date) -> (stretch: Date, limit: TimeInterval)? {
+        guard role.isRecorder, remindersOn, notificationsAvailable, presence.isPresent,
+              let limit = goal?.sittingLimit, let stretch = dwell.sittingSince,
+              now.timeIntervalSince(stretch) >= limit
+        else { return nil }
+        return (stretch, limit)
+    }
+
+    /// Sends one notification per sitting stretch that passes the goal's limit while the user is
+    /// at the Mac. Only the recorder sends it, so two running copies don't both remind.
+    private func checkSittingReminder() {
+        guard let (stretch, _) = dueStretch(at: .now), stretch != remindedStretch, !isPending(stretch, at: .now)
+        else { return }
+        pendingStretch = stretch
+        Task {
+            // Not sent: the stretch stays unreminded, so a later check reminds once permission is given.
+            defer { if pendingStretch == stretch { pendingStretch = nil } }
+            let center = UNUserNotificationCenter.current()
+            let status = await center.notificationSettings().authorizationStatus
+            // Reminders, the goal, presence, or the recorder role can change during the lookup,
+            // so the notification uses what holds now.
+            let now = Date.now
+            guard let (current, limit) = dueStretch(at: now), current == stretch else { return }
+            switch status {
+            case .authorized, .provisional:
+                let content = UNMutableNotificationContent()
+                content.title = "Time to stand up"
+                content.body = "You've been sitting for \(HeightDwell.compactString(now.timeIntervalSince(stretch))). "
+                    + "Your goal is to sit at most \(Int((limit / 60).rounded())) min at a stretch."
+                content.sound = .default
+                do {
+                    try await center.add(UNNotificationRequest(identifier: "sitting-limit", content: content, trigger: nil))
+                    remindedStretch = stretch
+                } catch {
+                    log.error("Sending the sitting reminder failed: \(error, privacy: .public)")
+                }
+            default:
+                break
+            }
         }
     }
 
@@ -227,7 +448,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let view = HistoryView(
             loadDays: { start, end in try tracker.dailyUsage(from: start, through: end) },
             loadHours: { day in try tracker.hourlyUsage(on: day) },
-            loadTimeline: { start, end in try tracker.timeline(from: start, through: end) }
+            loadTimeline: { start, end in try tracker.timeline(from: start, through: end) },
+            loadGoal: { try tracker.standingGoal() }
         )
         let window = historyWindow ?? {
             let window = NSWindow(
@@ -253,15 +475,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         do {
             if service.status == .enabled {
                 try service.unregister()
-                loginItemMessage = nil
+                statusMessage = nil
             } else {
                 try service.register()
-                loginItemMessage = service.status == .requiresApproval
+                statusMessage = service.status == .requiresApproval
                     ? "Open at Login needs approval in System Settings › General › Login Items"
                     : nil
             }
         } catch {
-            loginItemMessage = "Open at Login failed: \(error.localizedDescription)"
+            statusMessage = "Open at Login failed: \(error.localizedDescription)"
         }
         refresh()
     }
@@ -299,7 +521,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !role.isRecorder {
             dwell = Self.loadDwell()?.clamped(to: .now) ?? HeightDwell()
         }
-        statusLineItem.title = loginItemMessage ?? controller.statusLine
+        statusLineItem.title = statusMessage ?? controller.statusLine
         roleItem.title = roleLine ?? ""
         roleItem.isHidden = roleLine == nil
         guard let button = statusItem?.button else { return }
@@ -335,5 +557,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func timeAtHeightSuffix() -> String {
         guard showTimeAtHeight, let duration = dwell.duration(at: .now) else { return "" }
         return " · " + HeightDwell.compactString(duration)
+    }
+}
+
+extension AppDelegate: UNUserNotificationCenterDelegate {
+    /// Shows the reminder while the app is active too (the history window is open).
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        [.banner, .sound]
     }
 }

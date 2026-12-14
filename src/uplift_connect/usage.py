@@ -206,6 +206,9 @@ def _read_segments(
     now_epoch = (now or datetime.now()).timestamp()
     # `with connection` only ends the transaction; closing() releases the connection.
     with closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)) as db:
+        # `uplift goal set` creates desk.db with only the goal when the menu-bar app hasn't run yet.
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'segments'").fetchone() is None:
+            raise UsageError(f"no height log in {db_path} yet; it is written by the Uplift Connect menu-bar app")
         # One deferred read transaction so live and segments agree if the writer commits between them.
         db.execute("BEGIN")
         live_id, live_end = _fresh_live(db, now_epoch)

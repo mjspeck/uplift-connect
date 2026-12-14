@@ -167,6 +167,48 @@ private func relaunched(_ dwell: HeightDwell) throws -> HeightDwell {
         #expect(dwell.since == t(1000 + 20 * 60))
     }
 
+    @Test func aSittingStretchContinuesThroughMovesBetweenSittingHeights() {
+        var dwell = dwell(at: 27.5, since: 0)
+        dwell.observe(heightIn: 28.8, deskID: deskA, at: t(600))  // nudged, still sitting
+        #expect(dwell.since == t(600))
+        #expect(dwell.sittingSince == t(0))
+        #expect(dwell.sittingDuration(at: t(1800)) == 1800)
+    }
+
+    @Test func standingEndsTheSittingStretchAndSittingAgainStartsANewOne() {
+        var dwell = dwell(at: 27.5, since: 0)
+        dwell.observe(heightIn: 41.4, deskID: deskA, at: t(600))
+        #expect(dwell.sittingSince == nil && dwell.sittingDuration(at: t(700)) == nil)
+        dwell.observe(heightIn: 27.5, deskID: deskA, at: t(900))
+        #expect(dwell.sittingSince == t(900))
+    }
+
+    @Test func aBreakOrAKillRestartsTheSittingStretch() throws {
+        var away = dwell(at: 27.5, since: 0)
+        away.observe(heightIn: 28.8, deskID: deskA, at: t(100))
+        away.setPresent(false, at: t(1000))
+        away.setPresent(true, at: t(1000 + 15 * 60))
+        #expect(away.sittingSince == t(1000 + 15 * 60))
+
+        var killed = dwell(at: 27.5, since: 0)
+        killed.observe(heightIn: 28.8, deskID: deskA, at: t(100))
+        killed.touch(at: t(1000))
+        killed = try relaunched(killed)
+        killed.recoverAfterRelaunch(at: t(1000 + 15 * 60))
+        #expect(killed.sittingSince == t(1000 + 15 * 60))
+    }
+
+    @Test func aSaveWithoutThePostureClockCountsFromTheHeightClock() throws {
+        // Older saves have no postureSince; decode one by dropping the key.
+        let saved = try JSONEncoder().encode(dwell(at: 27.5, since: 0))
+        var object = try #require(JSONSerialization.jsonObject(with: saved) as? [String: Any])
+        object["postureSince"] = nil
+        var legacy = try JSONDecoder().decode(HeightDwell.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(legacy.postureSince == nil && legacy.sittingSince == t(0))
+        legacy.observe(heightIn: 28.8, deskID: deskA, at: t(600))
+        #expect(legacy.sittingSince == t(0))
+    }
+
     static let durations: [(seconds: TimeInterval, expected: String)] = [
         (0, "0m"), (59, "0m"), (45 * 60, "45m"), (60 * 60, "1h 00m"),
         (125 * 60, "2h 05m"), (24 * 3600 - 1, "23h 59m"), (76 * 3600, "3d 4h"), (-30, "0m"),
