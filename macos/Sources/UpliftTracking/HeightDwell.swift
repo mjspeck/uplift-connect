@@ -3,9 +3,10 @@ import Foundation
 /// How long the desk has stayed at its current height during the current stretch at the desk.
 ///
 /// A stretch ends when the desk moves, or when the user comes back from a break of at least
-/// `breakLength` (screen locked, Mac asleep, idle, or the app quit). The app saves this
-/// whenever it changes and starts each launch from the saved value, so presence events and
-/// quitting always update the full record, and a break is judged at the actual return.
+/// `breakLength` (screen locked, Mac asleep, idle, no external display when the app requires
+/// one, or the app quit). The app saves this whenever it changes and starts each launch from
+/// the saved value, so presence events and quitting always update the full record, and a
+/// break is judged at the actual return.
 ///
 /// A process that dies without running terminate (SIGKILL, crash) never writes `awaySince`.
 /// `aliveAt` is a heartbeat written while the app runs; after a relaunch, a heartbeat older

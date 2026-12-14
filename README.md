@@ -92,6 +92,7 @@ The status item shows the desk height (e.g. `41.4″`), and optionally how long 
 | Nudge Up / Nudge Down                       | One ~1.3″ step (`k` / `j`)                                                                                                                                                                                                                  |
 | Stop                                        | Halt any movement (`.`)                                                                                                                                                                                                                     |
 | Show Time at Height                         | Add the time at the current height to the menu bar. It restarts when the desk moves or when you come back from a break of 15 minutes or more (screen locked, Mac asleep, idle, Quit, or the app being killed); it survives short relaunches |
+| Track Only with External Display            | Count you as away while no external display is connected, so time on the laptop away from the desk isn't recorded. A monitor that is asleep or mirroring still counts as connected. Off by default                                          |
 | Open at Login                               | Start the app when you log in, so tracking never misses a day. Not in the development build                                                                                                                                                 |
 | Version 1.2.3                               | The app's version (the release tag it was built from)                                                                                                                                                                                       |
 
@@ -168,7 +169,7 @@ Usage data: `uplift_connect.usage.daily_usage(days=7)` and `usage_between(first,
 
 ## How tracking works
 
-The menu-bar app stays connected to the desk and records how long it spends at each height, **but only while you're at your Mac**: the screen is unlocked, the Mac is awake, and there's been keyboard or mouse input within the last 5 minutes. A desk left standing overnight doesn't count as standing.
+The menu-bar app stays connected to the desk and records how long it spends at each height, **but only while you're at your Mac**: the screen is unlocked, the Mac is awake, and there's been keyboard or mouse input within the last 5 minutes. With **Track Only with External Display** on, an external display must also be connected. A desk left standing overnight doesn't count as standing.
 
 A height of **34.5″ or more counts as standing**. Classification happens when a report is built, so `uplift report --threshold 38` re-sorts your whole history.
 

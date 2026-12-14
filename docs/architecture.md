@@ -32,7 +32,7 @@ The installed app, a development build, and every CLI command can read the heigh
 flowchart TB
     subgraph app["UpliftMenuBar: one running copy"]
         dc["DeskController<br/>BLE connection, height, commands"]
-        pm["PresenceMonitor<br/>lock, sleep, idle"]
+        pm["PresenceMonitor<br/>lock, sleep, idle, display"]
         role["TrackingRole<br/>is this copy the recorder?"]
         ad["AppDelegate"]
         ut["UsageTracker<br/>SegmentWriter + UsageStore"]
@@ -57,7 +57,7 @@ flowchart TB
 | Type                     | Module           | Role                                                                                                             |
 | ------------------------ | ---------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `DeskController`         | `UpliftMenuBar`  | Connects at launch, reconnects after drops and sleep, parses notifications with `UpliftProtocol`, sends commands |
-| `PresenceMonitor`        | `UpliftMenuBar`  | Reports whether the user is at the Mac: screen unlocked, awake, input within 5 minutes                           |
+| `PresenceMonitor`        | `UpliftMenuBar`  | Reports whether the user is at the Mac: unlocked, awake, input within 5 minutes, external display if required    |
 | `AppVariant`             | `UpliftMenuBar`  | Tells the installed app from a development build and picks the shared `UserDefaults` domain                      |
 | `TrackingRole`           | `UpliftMenuBar`  | Elects the one copy that records usage                                                                           |
 | `UsageTracker`           | `UpliftMenuBar`  | Feeds presence and height into `SegmentWriter` and writes on a background queue, with a 60-second heartbeat      |
@@ -94,7 +94,7 @@ They share data: the development build reads and writes the installed app's `Use
 | --------------------------------------------------- | ------------- | ----------------------------------- |
 | Bluetooth link, height, desk commands               | ✓             |                                     |
 | Menu-bar icon (the development build's shows `DEV`) | ✓             |                                     |
-| Settings: Show Time at Height, the remembered desk  | ✓             |                                     |
+| Menu settings, the remembered desk                  | ✓             |                                     |
 | Reading `desk.db` (Today line, history window)      | ✓             |                                     |
 | Writing usage segments to `desk.db`                 |               | ✓                                   |
 | Changing and saving the time at height              |               | ✓ (the other shows the saved clock) |
