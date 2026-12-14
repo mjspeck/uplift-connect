@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var historyWindow: NSWindow?
     private let openAtLoginItem = NSMenuItem(title: "Open at Login", action: nil, keyEquivalent: "")
     private let timeAtHeightItem = NSMenuItem(title: "Show Time at Height", action: nil, keyEquivalent: "")
+    private let externalDisplayItem = NSMenuItem(title: "Track Only with External Display", action: nil, keyEquivalent: "")
     /// Result of the last Open at Login change, shown in the status line until the menu has shown it.
     private var loginItemMessage: String?
     private var shownLoginItemMessage: String?
@@ -33,6 +34,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var showTimeAtHeight: Bool {
         get { AppVariant.defaults.bool(forKey: Self.showTimeAtHeightKey) }
         set { AppVariant.defaults.set(newValue, forKey: Self.showTimeAtHeightKey) }
+    }
+
+    private static let requireExternalDisplayKey = "requireExternalDisplay"
+    private var requireExternalDisplay: Bool {
+        get { AppVariant.defaults.bool(forKey: Self.requireExternalDisplayKey) }
+        set { AppVariant.defaults.set(newValue, forKey: Self.requireExternalDisplayKey) }
     }
 
     private static let dwellKey = "heightDwell"
@@ -70,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if isRecorder { self.startRecording() } else { self.tracker.pause() }
             self.refresh()
         }
+        presence.requiresExternalDisplay = { [weak self] in self?.requireExternalDisplay ?? false }
         presence.start()
         controller.start()
         // A copy that can't open desk.db must not take the recorder lock: it would
@@ -146,7 +154,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         openAtLoginItem.action = #selector(toggleOpenAtLogin)
         timeAtHeightItem.action = #selector(toggleTimeAtHeight)
+        externalDisplayItem.action = #selector(toggleExternalDisplay)
         menu.addItem(timeAtHeightItem)
+        menu.addItem(externalDisplayItem)
         menu.addItem(openAtLoginItem)
         // A development build would point the login item at a bundle that every rebuild replaces.
         openAtLoginItem.isHidden = AppVariant.isDevelopmentBuild
@@ -176,6 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         shownLoginItemMessage = loginItemMessage
         openAtLoginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
         timeAtHeightItem.state = showTimeAtHeight ? .on : .off
+        externalDisplayItem.state = requireExternalDisplay ? .on : .off
         todayItem.title = todayTitle()
         refresh()
     }
@@ -252,6 +263,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleTimeAtHeight() {
         showTimeAtHeight.toggle()
         refresh()
+    }
+
+    @objc private func toggleExternalDisplay() {
+        requireExternalDisplay.toggle()
+        presence.refresh()
     }
 
     /// Restarts the time at height when the desk reports a new height (or a different desk
