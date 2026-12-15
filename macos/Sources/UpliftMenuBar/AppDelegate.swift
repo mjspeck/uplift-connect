@@ -20,7 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var historyWindow: NSWindow?
     private let openAtLoginItem = NSMenuItem(title: "Open at Login", action: nil, keyEquivalent: "")
     private let timeAtHeightItem = NSMenuItem(title: "Show Time at Height", action: nil, keyEquivalent: "")
-    private let externalDisplayItem = NSMenuItem(title: "Track Only with External Display", action: nil, keyEquivalent: "")
+    private let externalDisplayItem = NSMenuItem(title: "Pause Tracking Without External Display", action: nil, keyEquivalent: "")
     /// Result of the last Open at Login change, shown in the status line until the menu has shown it.
     private var loginItemMessage: String?
     private var shownLoginItemMessage: String?
@@ -155,6 +155,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         openAtLoginItem.action = #selector(toggleOpenAtLogin)
         timeAtHeightItem.action = #selector(toggleTimeAtHeight)
         externalDisplayItem.action = #selector(toggleExternalDisplay)
+        externalDisplayItem.toolTip = """
+            Stop recording sitting and standing time while no external display is connected. \
+            Locking the screen, sleep, and 5 minutes without keyboard or mouse input still stop it too. \
+            A monitor that is asleep or mirroring counts as connected.
+            """
         menu.addItem(timeAtHeightItem)
         menu.addItem(externalDisplayItem)
         menu.addItem(openAtLoginItem)
