@@ -3,6 +3,7 @@ import sqlite3
 from contextlib import closing
 from datetime import date, datetime, timedelta
 
+from textual.widgets import Static
 from textual_plotext import PlotextPlot
 
 from uplift_connect.history_tui import HistoryApp, TimelineChart, _hour_labels, timeline_cells
@@ -28,6 +29,27 @@ def test_refreshing_today_after_midnight_shows_the_new_day(tmp_path):
             return app.first, app.last
 
     assert asyncio.run(today_after_refresh()) == (date(2026, 12, 9), date(2026, 12, 9))
+
+
+def test_summary_shows_total_time_at_desk(tmp_path):
+    db = empty_log(tmp_path)
+    nine = datetime(2026, 12, 8, 9).timestamp()
+    with closing(sqlite3.connect(db)) as con, con:
+        con.executemany(
+            'INSERT INTO segments (start, "end", height_in) VALUES (?, ?, ?)',
+            [(nine, nine + 40 * 60, 27.5), (nine + 40 * 60, nine + 90 * 60, 41.4)],
+        )
+
+    async def summary_text() -> str:
+        app = HistoryApp(db_path=db, today=date(2026, 12, 8))
+        async with app.run_test() as pilot:
+            await pilot.press("t")
+            return str(app.query_one("#summary", Static).render())
+
+    text = asyncio.run(summary_text())
+    assert "Sitting 0h 40m" in text
+    assert "Standing 0h 50m" in text
+    assert "Total Time at Desk 1h 30m" in text
 
 
 def hours_starting(*starts: datetime) -> list[HourUsage]:

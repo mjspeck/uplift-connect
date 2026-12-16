@@ -332,5 +332,6 @@ class HistoryApp(App[None]):
         average = format_duration(standing / tracked_days) if tracked_days else "–"
         summary.update(
             f"[b]Sitting[/b] {format_duration(sitting)}   [b]Standing[/b] {format_duration(standing)}   "
+            f"[b]Total Time at Desk[/b] {format_duration(sitting + standing)}\n"
             f"[b]Standing share[/b] {share}   [b]Avg standing / tracked day[/b] {average}"
         )
