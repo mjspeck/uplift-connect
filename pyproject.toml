@@ -61,6 +61,9 @@ screenshots = ["pillow>=13.0"]
 
 [tool.uv]
 default-groups = ["dev", "lint"]
+# Resolve only to package files uploaded at least 7 days ago, so a compromised or broken
+# release has time to be caught and yanked before it can reach uv.lock.
+exclude-newer = "7 days"
 # Reinstall the editable package when a commit or tag changes its version.
 cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
 
