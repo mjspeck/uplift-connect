@@ -27,6 +27,10 @@ public struct HeightDwell: Codable, Equatable, Sendable {
     public private(set) var awaySince: Date?
     /// When this process last saved the clock while running. Missing in older saves.
     public private(set) var aliveAt: Date?
+    /// When the current stretch at this posture (sitting or standing, split at
+    /// `UsageTotals.standingThreshold`) began. Moving to another height of the same posture keeps
+    /// it; a break restarts it like `since`. Missing in older saves, which count from `since`.
+    public private(set) var postureSince: Date?
 
     public init() {}
 
@@ -40,6 +44,7 @@ public struct HeightDwell: Codable, Equatable, Sendable {
         }
         if let awaySince, since != nil, time.timeIntervalSince(awaySince) >= Self.breakLength {
             since = time
+            postureSince = time
         }
         awaySince = nil
     }
@@ -49,6 +54,8 @@ public struct HeightDwell: Codable, Equatable, Sendable {
     /// report after a relaunch and reconnects. The absence, if any, is kept either way.
     public mutating func observe(heightIn newHeight: Double, deskID newDesk: String?, at now: Date) {
         if let heightIn, newDesk == deskID, Self.same(heightIn, newHeight) { return }
+        let samePosture = newDesk == deskID && heightIn.map { Self.isStanding($0) == Self.isStanding(newHeight) } == true
+        postureSince = samePosture ? postureSince ?? since : now
         heightIn = newHeight
         deskID = newDesk
         since = now
@@ -69,6 +76,7 @@ public struct HeightDwell: Codable, Equatable, Sendable {
             now.timeIntervalSince(aliveAt) >= Self.breakLength
         {
             since = now
+            postureSince = now
         }
         aliveAt = now
     }
@@ -81,6 +89,7 @@ public struct HeightDwell: Codable, Equatable, Sendable {
         if let since, since > now { copy.since = now }
         if let awaySince, awaySince > now { copy.awaySince = now }
         if let aliveAt, aliveAt > now { copy.aliveAt = now }
+        if let postureSince, postureSince > now { copy.postureSince = now }
         return copy
     }
 
@@ -88,6 +97,20 @@ public struct HeightDwell: Codable, Equatable, Sendable {
     public func duration(at now: Date) -> TimeInterval? {
         since.map { max(0, now.timeIntervalSince($0)) }
     }
+
+    /// Time sitting in the current stretch, through moves between sitting heights; nil while
+    /// standing or before any height is recorded.
+    public func sittingDuration(at now: Date) -> TimeInterval? {
+        sittingSince.map { max(0, now.timeIntervalSince($0)) }
+    }
+
+    /// When the current sitting stretch began (identifies it); nil while standing.
+    public var sittingSince: Date? {
+        guard let heightIn, !Self.isStanding(heightIn) else { return nil }
+        return postureSince ?? since
+    }
+
+    private static func isStanding(_ height: Double) -> Bool { height >= UsageTotals.standingThreshold }
 
     /// Compact duration for the menu bar: `0m`, `45m`, `2h 05m`, `3d 4h` (rounded down).
     public static func compactString(_ interval: TimeInterval) -> String {

@@ -37,7 +37,11 @@ final class RenderWindow: NSWindow {
 
 MainActor.assumeIsolated {
     let size = NSSize(width: 720, height: 480)
-    let view = HistoryView(loadDays: { _, _ in week }, loadHours: { _ in [] }, loadTimeline: { _, _ in [] })
+    // The 1:3 preset: 2h a day and 25% standing, so two of the sample days meet it.
+    let goal = StandingGoal.presets.first { $0.id == "waterloo" }?.goal
+    let view = HistoryView(
+        loadDays: { _, _ in week }, loadHours: { _ in [] }, loadTimeline: { _, _ in [] }, loadGoal: { goal }
+    )
         .frame(width: size.width, height: size.height)
         .background(Color.white)
         .environment(\.colorScheme, .light)

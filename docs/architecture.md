@@ -21,7 +21,7 @@ flowchart LR
     link <--> py
     installed -- "writes segments (while recorder)" --> db
     dev -. "writes segments only while recorder" .-> db
-    py -- "reads for reports" --> db
+    py -- "reads for reports, sets the goal" --> db
 ```
 
 The installed app, a development build, and every CLI command can read the height and move the desk at the same time. Only writing the usage log has a single owner, the recorder (see [The installed app and a development build](#the-installed-app-and-a-development-build)).
@@ -64,8 +64,15 @@ flowchart TB
 | `SegmentWriter`          | `UpliftTracking` | Pure state machine: a segment is open exactly while the user is present and the height is known                  |
 | `UsageStore`             | `UpliftTracking` | The `segments` table in `~/Library/Application Support/uplift-connect/desk.db`, shared with the Python readers   |
 | `HeightDwell`            | `UpliftTracking` | Time at the current height, saved to `UserDefaults` so a relaunch or another copy continues it                   |
+| `StandingGoal`           | `UpliftTracking` | Standing-time, share, and sitting-limit targets, the presets, and judging a day; shared with `goals.py`          |
 | `HistoryView`            | `UpliftHistory`  | The history window's charts and totals; `RenderScreenshots` draws the README screenshot with it                  |
 | `MoveDeskToPresetIntent` | `UpliftMenuBar`  | The Shortcuts action that moves the desk to a preset. Reaches `DeskController` through `AppDependencyManager`    |
+
+### The standing goal
+
+The standing goal is the one row of `desk.db`'s `standing_goal` table: the preset key, the daily standing time and sitting limit in minutes, and the standing share as a fraction, with NULL for a target the goal doesn't set. Every copy of the app, the CLI, and the MCP server read and write that row, so a goal set in one shows in the others. Each reads it fresh: the app when the menu or the history window opens, and every 30 seconds while reminders are on. A day is judged against the current goal, so a new goal re-judges past days ([ADR 0006](adr/0006-standing-goal-in-desk-db.md)). The presets are defined twice, in `StandingGoal.presets` and `goals.PRESETS`; keep them in step. The row stores the targets, so a reader never needs the presets to judge a day.
+
+The sitting reminder reads the sitting stretch from `HeightDwell`. Its `postureSince` restarts only when the desk crosses the standing threshold or after a break, so a nudge between sitting heights doesn't restart it. Only the recorder sends reminders. It sends at most one per stretch, only while the user is present, and only when **Remind Me to Stand Up** (`standReminders` in the shared `UserDefaults`) is on.
 
 ### Siri and Shortcuts
 
@@ -96,8 +103,10 @@ They share data: the development build reads and writes the installed app's `Use
 | Menu-bar icon (the development build's shows `DEV`) | ✓             |                                     |
 | Menu settings, the remembered desk                  | ✓             |                                     |
 | Reading `desk.db` (Today line, history window)      | ✓             |                                     |
+| Standing goal in `desk.db`: reading and setting it  | ✓             |                                     |
 | Writing usage segments to `desk.db`                 |               | ✓                                   |
 | Changing and saving the time at height              |               | ✓ (the other shows the saved clock) |
+| Sitting reminder notification                       |               | ✓                                   |
 
 **Open at Login** appears only in the installed app, so a development build never becomes a login item.
 

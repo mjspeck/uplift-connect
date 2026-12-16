@@ -124,6 +124,31 @@ final class UsageTracker {
         return TimelineDay.days(from: start, through: lastDay, segments: segments, now: .now, calendar: calendar)
     }
 
+    /// The standing goal, read fresh so a change from the CLI or another copy shows at once.
+    func standingGoal() throws -> StandingGoal? {
+        guard let store else { throw UsageStoreError(description: openError ?? "no database") }
+        return try queue.sync { try store.standingGoal() }
+    }
+
+    /// Reads the standing goal on the store queue and hands it to `deliver` on the main actor, so
+    /// a timer never waits behind a write that is retrying a busy database.
+    func readStandingGoal(_ deliver: @escaping @MainActor @Sendable (StandingGoal?) -> Void) {
+        guard let store else { return }
+        queue.async {
+            do {
+                let goal = try store.standingGoal()
+                DispatchQueue.main.async { deliver(goal) }
+            } catch {
+                log.error("Reading the standing goal failed: \(error, privacy: .public)")
+            }
+        }
+    }
+
+    func setStandingGoal(_ goal: StandingGoal?) throws {
+        guard let store else { throw UsageStoreError(description: openError ?? "no database") }
+        try queue.sync { try store.setStandingGoal(goal, at: .now) }
+    }
+
     /// Drops a `live` marker left by a crashed previous recorder. Call only after this copy
     /// has acquired the exclusive recorder role.
     func clearStaleLiveMarker() {

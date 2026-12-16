@@ -36,6 +36,16 @@ public struct TimelineDay: Equatable, Sendable, Identifiable {
         self.spans = spans
     }
 
+    /// The day's sitting and standing time.
+    public func totals(threshold: Double = UsageTotals.standingThreshold) -> UsageTotals {
+        var totals = UsageTotals(sitting: 0, standing: 0)
+        for span in spans {
+            let duration = span.end.timeIntervalSince(span.start)
+            if span.heightIn >= threshold { totals.standing += duration } else { totals.sitting += duration }
+        }
+        return totals
+    }
+
     /// One row per calendar day from `firstDay` through `lastDay` (inclusive), including days
     /// without data. A segment across midnight is split between its two days; days are clipped to
     /// `now`, and an open segment runs up to `now`.

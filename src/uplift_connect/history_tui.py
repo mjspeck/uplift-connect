@@ -15,6 +15,7 @@ from textual.widget import Widget
 from textual.widgets import Footer, Header, Input, Label, Static
 from textual_plotext import PlotextPlot
 
+from .goals import StandingGoal, preset_name, read_goal
 from .usage import (
     DB_PATH,
     STANDING_THRESHOLD,
@@ -83,15 +84,17 @@ class TimelineChart(Widget):
     """
 
     DEFAULT_CSS = "TimelineChart { height: auto; padding: 0 1; }"
-    LABEL_WIDTH = 11  # "Mon Dec 07 "
+    LABEL_WIDTH = 13  # "Mon Dec 07 ✓ "
 
     def __init__(self, id: str | None = None) -> None:
         super().__init__(id=id)
         self.days: list[DayTimeline] = []
         self.heading = ""
+        self.met: set[date] = set()
 
-    def show(self, days: list[DayTimeline], heading: str) -> None:
-        self.days, self.heading = days, heading
+    def show(self, days: list[DayTimeline], heading: str, met: set[date] | None = None) -> None:
+        """``met``: the days that met the standing goal, marked ✓."""
+        self.days, self.heading, self.met = days, heading, met or set()
         self.refresh(layout=True)
 
     def _lines_per_day(self, height: int) -> int:
@@ -123,7 +126,8 @@ class TimelineChart(Widget):
                     for column, cell in enumerate(timeline_cells(day.spans, columns))
                 )
             )
-            lines.append(Content(f"{day.day:%a %b %d}".ljust(self.LABEL_WIDTH)) + bar)
+            mark = ("✓", standing) if day.day in self.met else " "
+            lines.append(Content.assemble(f"{day.day:%a %b %d} ", mark, " ") + bar)
             if per_day == 3:
                 lines.append(Content(" " * self.LABEL_WIDTH) + bar)
             if per_day > 1:
@@ -136,6 +140,7 @@ class TimelineChart(Widget):
                 " sitting  ",
                 ("█", standing),
                 " standing  ",
+                *((("✓", standing), " met the goal  ") if self.met else ()),
                 ("(blank: away or no data)", "dim"),
             )
         )
@@ -278,6 +283,15 @@ class HistoryApp(App[None]):
                 bars: Sequence[DayUsage | HourUsage] = []
                 labels: list[str] = []
                 unit, ylabel = 3600, ""
+                daily_bars = False
+                per_day = [
+                    (
+                        day.day,
+                        sum((s.end - s.start for s in day.spans if not s.standing), timedelta()),
+                        sum((s.end - s.start for s in day.spans if s.standing), timedelta()),
+                    )
+                    for day in days_shown
+                ]
             elif self.hourly:
                 hours = hourly_usage(self.last, self.threshold, self.db_path)
                 bars, labels = hours, _hour_labels(hours)
@@ -286,6 +300,8 @@ class HistoryApp(App[None]):
                 standing = sum((b.standing for b in bars), timedelta())
                 tracked_days = 1 if any(h.sitting or h.standing for h in hours) else 0
                 days_shown = []
+                daily_bars = False
+                per_day = [(self.last, sitting, standing)]
             else:
                 days = usage_between(self.first, self.last, self.threshold, self.db_path)
                 weekly = len(days) > MAX_DAILY_BARS
@@ -297,32 +313,54 @@ class HistoryApp(App[None]):
                 standing = sum((b.standing for b in bars), timedelta())
                 tracked_days = sum(1 for d in days if d.sitting or d.standing)
                 days_shown = []
+                daily_bars = not weekly
+                per_day = [(d.day, d.sitting, d.standing) for d in days]
+            # Read on every reload, so `r` picks up a goal set from the CLI or the menu-bar app.
+            goal = read_goal(self.db_path)
         except (UsageError, ValueError) as e:
             summary.update(f"[red]{e}[/red]")
             timeline_chart.show([], "")
             chart.refresh()
             return
 
+        today = self._today()
+        statuses = {day: goal.status(s, st, in_progress=day == today) for day, s, st in per_day} if goal else {}
+        met = {day for day, status in statuses.items() if status == "met"}
+
         chart.display = not use_timeline
         self.query_one("#timeline-box").display = use_timeline
         title = f'{title}  (standing ≥ {self.threshold:g}")'
         if use_timeline:
-            timeline_chart.show(days_shown, title)
+            timeline_chart.show(days_shown, title, met)
         else:
             if self.show_timeline:
                 title += f"  · timeline shows up to {MAX_TIMELINE_DAYS} days"
             positions = [float(i) for i in range(len(bars))]
+            # Standing at the bottom, so it reads against the goal line.
             plt.stacked_bar(
                 positions,
-                [[b.sitting.total_seconds() / unit for b in bars], [b.standing.total_seconds() / unit for b in bars]],
-                labels=["Sitting", "Standing"],  # ty: ignore[unknown-argument]  # plotext's stubs omit it; runtime accepts it
+                [[b.standing.total_seconds() / unit for b in bars], [b.sitting.total_seconds() / unit for b in bars]],
+                labels=["Standing", "Sitting"],  # ty: ignore[unknown-argument]  # plotext's stubs omit it; runtime accepts it
                 # RGB, not color names: Textual remaps ANSI palette colors to its theme (they render grey).
                 # One color per series; plotext's stubs only allow a single color.
-                color=[SITTING_RGB, STANDING_RGB],  # ty: ignore[invalid-argument-type]
+                color=[STANDING_RGB, SITTING_RGB],  # ty: ignore[invalid-argument-type]
                 width=0.7,
             )
+            # Weekly and hourly bars don't compare with a day's goal.
+            if daily_bars and goal and goal.daily_standing:
+                plt.hline(goal.daily_standing.total_seconds() / unit, STANDING_RGB)
             step = max(1, -(-len(bars) // MAX_X_LABELS))
-            plt.xticks(positions[::step], labels[::step])
+            # A day that met the goal gets a ✓ in its label, or a ✓ of its own between labels.
+            tick_positions, tick_labels = [], []
+            for i, (position, label, bar) in enumerate(zip(positions, labels, bars, strict=True)):
+                is_met = daily_bars and isinstance(bar, DayUsage) and bar.day in met
+                if i % step == 0:
+                    tick_positions.append(position)
+                    tick_labels.append(f"{label} ✓" if is_met else label)
+                elif is_met:
+                    tick_positions.append(position)
+                    tick_labels.append("✓")
+            plt.xticks(tick_positions, tick_labels)
             plt.ylabel(ylabel)
             plt.title(title)
             chart.refresh()
@@ -334,4 +372,25 @@ class HistoryApp(App[None]):
             f"[b]Sitting[/b] {format_duration(sitting)}   [b]Standing[/b] {format_duration(standing)}   "
             f"[b]Total Time at Desk[/b] {format_duration(sitting + standing)}\n"
             f"[b]Standing share[/b] {share}   [b]Avg standing / tracked day[/b] {average}"
+            + (
+                f"\n{_goal_summary(goal, statuses, self.hourly, marks=daily_bars or use_timeline, line=daily_bars)}"
+                if goal
+                else ""
+            )
         )
+
+
+def _goal_summary(goal: StandingGoal, statuses: dict[date, str | None], hourly: bool, marks: bool, line: bool) -> str:
+    """e.g. ``Goal 1:3 (Waterloo): 2h 00m standing a day, 25% standing · met 4 of 6 days``, with a key to the ✓ marks
+    and the goal line when the chart draws them."""
+    if not goal.judges_days:
+        return f"[b]Goal[/b] {preset_name(goal)}: {goal.describe()} · days aren't judged without a standing target"
+    if hourly:
+        [status] = statuses.values()
+        progress = status or "no tracked time"
+    else:
+        judged = [s for s in statuses.values() if s in ("met", "missed")]
+        progress = f"met {judged.count('met')} of {len(judged)} days" if judged else "no finished days tracked"
+    keys = (["✓ met"] if marks else []) + (["line: daily standing time"] if line and goal.daily_standing else [])
+    key = f"  ({', '.join(keys)})" if keys and not hourly else ""
+    return f"[b]Goal[/b] {preset_name(goal)}: {goal.describe()} · {progress}{key}"
