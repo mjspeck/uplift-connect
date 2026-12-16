@@ -206,7 +206,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let totals = try tracker.todayTotals()
             let sitting = UsageTotals.durationString(totals.sitting)
             let standing = UsageTotals.durationString(totals.standing)
-            return "Today: Sitting \(sitting) · Standing \(standing)"
+            let total = UsageTotals.durationString(totals.sitting + totals.standing)
+            return "Today: Sitting \(sitting) · Standing \(standing) · Total Time at Desk \(total)"
         } catch {
             return "Today: unavailable (\(error))"
         }

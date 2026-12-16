@@ -211,6 +211,7 @@ public struct HistoryView: View {
         return HStack(spacing: 28) {
             stat("Sitting", UsageTotals.durationString(sitting))
             stat("Standing", UsageTotals.durationString(standing))
+            stat("Total Time at Desk", UsageTotals.durationString(tracked))
             stat("Standing share", tracked > 0 ? (standing / tracked).formatted(.percent.precision(.fractionLength(0))) : "–")
             stat("Avg standing / tracked day", trackedDays > 0 ? UsageTotals.durationString(standing / Double(trackedDays)) : "–")
         }
