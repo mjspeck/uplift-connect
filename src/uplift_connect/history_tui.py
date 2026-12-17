@@ -336,16 +336,30 @@ class HistoryApp(App[None]):
             if self.show_timeline:
                 title += f"  · timeline shows up to {MAX_TIMELINE_DAYS} days"
             positions = [float(i) for i in range(len(bars))]
-            # Standing at the bottom, so it reads against the goal line.
-            plt.stacked_bar(
+            # Standing on top of sitting: each bar runs to the total in the standing color, and sitting is
+            # drawn over its lower part. plt.stacked_bar draws the same layers, but it draws a zero-height
+            # sitting bar as blank cells, which erases a short standing-only day; days without sitting skip it.
+            # Each sitting bar is its own plt.bar call: plotext scales a call's bar width by the average gap
+            # between its positions, so a call with gaps where days were skipped would draw wider bars.
+            # RGB, not color names: Textual remaps ANSI palette colors to its theme (they render grey).
+            plt.bar(
                 positions,
-                [[b.standing.total_seconds() / unit for b in bars], [b.sitting.total_seconds() / unit for b in bars]],
-                labels=["Standing", "Sitting"],  # ty: ignore[unknown-argument]  # plotext's stubs omit it; runtime accepts it
-                # RGB, not color names: Textual remaps ANSI palette colors to its theme (they render grey).
-                # One color per series; plotext's stubs only allow a single color.
-                color=[STANDING_RGB, SITTING_RGB],  # ty: ignore[invalid-argument-type]
+                [(b.sitting + b.standing).total_seconds() / unit for b in bars],
+                label="Standing",
+                color=STANDING_RGB,
                 width=0.7,
             )
+            sitting_label = "Sitting"
+            for position, bar in zip(positions, bars, strict=True):
+                if bar.sitting:
+                    plt.bar(
+                        [position],
+                        [bar.sitting.total_seconds() / unit],
+                        label=sitting_label,
+                        color=SITTING_RGB,
+                        width=0.7,
+                    )
+                    sitting_label = None  # one legend entry
             # Weekly and hourly bars don't compare with a day's goal.
             if daily_bars and goal and goal.daily_standing:
                 plt.hline(goal.daily_standing.total_seconds() / unit, STANDING_RGB)
