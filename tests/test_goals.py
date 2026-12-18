@@ -142,6 +142,16 @@ def test_customized_replaces_preset_targets_and_drops_the_preset():
     assert customized(None, standing_share=0.3) == StandingGoal(standing_share=0.3)
 
 
+def test_balanced_is_share_only_with_no_daily_standing_floor():
+    goal = preset("balanced").goal
+    assert goal.daily_standing is None
+    assert goal.standing_share == 0.5
+    assert goal.sitting_limit == timedelta(minutes=30)
+    assert goal.describe() == "50% standing, sit at most 30 min"
+    assert goal.met(timedelta(minutes=20), timedelta(minutes=20)) is True
+    assert goal.met(3 * H, 2 * H) is False
+
+
 def test_mcp_preset_keys_match_the_presets():
     assert set(get_args(PresetKey)) == {p.key for p in PRESETS}
 

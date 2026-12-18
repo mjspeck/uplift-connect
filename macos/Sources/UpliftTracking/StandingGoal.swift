@@ -96,19 +96,21 @@ public struct StandingGoal: Equatable, Sendable {
         public var id: String { goal.preset ?? name }
     }
 
-    private static func preset(_ key: String, _ name: String, _ detail: String, standingMinutes: Double, share: Double, sittingMinutes: Double) -> Preset {
+    private static func preset(
+        _ key: String, _ name: String, _ detail: String, standingMinutes: Double? = nil, share: Double, sittingMinutes: Double
+    ) -> Preset {
         Preset(name: name, detail: detail, goal: StandingGoal(
-            dailyStanding: standingMinutes * 60, standingShare: share, sittingLimit: sittingMinutes * 60, preset: key
+            dailyStanding: standingMinutes.map { $0 * 60 }, standingShare: share, sittingLimit: sittingMinutes * 60, preset: key
         ))
     }
 
-    /// Keep in step with `PRESETS` in `src/uplift_connect/goals.py`. The daily standing time is
-    /// the share of an 8-hour workday.
+    /// Keep in step with `PRESETS` in `src/uplift_connect/goals.py`. When a preset sets a daily
+    /// standing time, it is that preset's share of an 8-hour workday; `balanced` is share-only.
     public static let presets: [Preset] = [
         preset("starter", "Getting started", "Stand 10 minutes an hour; add a few minutes each week", standingMinutes: 80, share: 0.17, sittingMinutes: 50),
         preset("waterloo", "1:3 (Waterloo)", "15 minutes standing per 45 sitting (University of Waterloo)", standingMinutes: 120, share: 0.25, sittingMinutes: 45),
         preset("cornell", "20-8-2 (Cornell)", "Every 30 minutes: sit 20, stand 8, move 2 (Cornell)", standingMinutes: 128, share: 0.27, sittingMinutes: 20),
         preset("over-40", "Over 40", "24 minutes standing per 36 sitting", standingMinutes: 192, share: 0.40, sittingMinutes: 36),
-        preset("balanced", "1:1 balanced", "Alternate 30 minutes standing and 30 sitting", standingMinutes: 240, share: 0.50, sittingMinutes: 30),
+        preset("balanced", "1:1 balanced", "Stand at least as much as you sit; no daily standing floor", share: 0.50, sittingMinutes: 30),
     ]
 }
