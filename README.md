@@ -33,7 +33,7 @@ Control your **Uplift standing desk from your Mac** over its Bluetooth adapter, 
 
 ## Requirements
 
-- An Uplift desk with the **Uplift Bluetooth adapter** (it advertises as `BLE Device XXXXXX`; GATT service `FE60`)
+- An Uplift desk with the **[Uplift Bluetooth adapter](https://www.upliftdesk.com/bluetooth-adapter-for-uplift-desk)** (it advertises as `BLE Device XXXXXX`; GATT service `FE60`)
 - macOS 14 or later with Bluetooth on
 - To build from source: [uv](https://docs.astral.sh/uv/) for the Python tools; Xcode 26 or later for the menu-bar app (its icon is compiled by Xcode's `actool`, which the Command Line Tools don't include)
 
