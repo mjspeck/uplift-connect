@@ -84,6 +84,8 @@ final class AppUpdater {
     /// quits this app, swaps the bundle, and opens the new one. It runs in its own session with
     /// none of this app's file descriptors, so it outlives the app and the new app can take the
     /// recorder lock at once. If it fails after quitting the app, the wrapper reopens the app.
+    /// The caller quits this app once the installer has started, so the old menu cannot stay up
+    /// if install.sh fails to find the process.
     func install() {
         guard let version = available, installing == nil else { return }
         let wrapper = """
@@ -101,6 +103,7 @@ final class AppUpdater {
             "TMPDIR": NSTemporaryDirectory(),
             "UPLIFT_VERSION": version.description,
             "UPLIFT_NO_CLI": "1",
+            "UPLIFT_QUIT_PID": String(ProcessInfo.processInfo.processIdentifier),
             "UPLIFT_INSTALLER": Self.installerURL,
             "UPLIFT_APP": Bundle.main.bundlePath,
         ]

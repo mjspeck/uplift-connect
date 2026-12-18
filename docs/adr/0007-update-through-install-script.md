@@ -1,6 +1,6 @@
 # 0007. The app updates itself by running install.sh for the latest release
 
-**Status:** Accepted, 2026-12-17
+**Status:** Superseded by 0008, 2026-12-18
 
 ## Context
 

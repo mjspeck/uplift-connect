@@ -510,7 +510,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let alert = NSAlert()
         alert.messageText = "Update Uplift Connect to version \(version)?"
         alert.informativeText = """
-            Uplift Connect quits, downloads the release from GitHub, and reopens. \
+            Uplift Connect will quit, install the update, and reopen. \
             macOS then asks for Bluetooth access again. \
             To update the uplift commands too, run install.sh from the README instead.
             """
@@ -519,6 +519,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.activate()
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         updater.install()
+        // Quit now so this menu cannot keep showing the old version while the installer runs.
+        // install.sh reopens the app. If the installer never started, stay up and show the error.
+        if updater.installing != nil {
+            NSApp.terminate(nil)
+        }
     }
 
     @objc private func toggleTimeAtHeight() {

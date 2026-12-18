@@ -88,9 +88,9 @@ Shortcuts discovers the intents through `Contents/Resources/Metadata.appintents`
 
 ### Updates
 
-The installed variant asks GitHub for the latest release at launch and every 6 hours. It sends a `HEAD` request to `releases/latest` and reads the `vX.Y.Z` tag it redirects to, the same lookup `install.sh` makes. When that release is newer than `CFBundleShortVersionString`, the menu shows **Update to Version X.Y.Z…**. Confirming it runs `install.sh` from `main` with `UPLIFT_VERSION` and `UPLIFT_NO_CLI=1` ([ADR 0007](adr/0007-update-through-install-script.md)).
+The installed variant asks GitHub for the latest release at launch and every 6 hours. It sends a `HEAD` request to `releases/latest` and reads the `vX.Y.Z` tag it redirects to, the same lookup `install.sh` makes. When that release is newer than `CFBundleShortVersionString`, the menu shows **Update to Version X.Y.Z…**. Confirming it runs `install.sh` from `main` with `UPLIFT_VERSION`, `UPLIFT_NO_CLI=1`, and `UPLIFT_QUIT_PID` set to this process, then quits ([ADR 0008](adr/0008-update-quits-before-replacing.md)).
 
-The script runs in its own session with none of the app's file descriptors, so it outlives the app it quits and holds neither `tracking.lock` nor `desk.db`. It quits the app, swaps the bundle, and opens the new one, writing its output to `~/Library/Logs/uplift-connect/update.log`. If it fails, it reopens the app. A copy that is still running when the script fails shows the log's path in the status line. A copy outside `~/Applications` and `/Applications` shows **Download Version X.Y.Z…** instead, which opens the release page. A development build doesn't check.
+The script runs in its own session with none of the app's file descriptors, so it outlives the app and holds neither `tracking.lock` nor `desk.db`. It waits for that pid to exit, swaps the bundle, and opens the new app, writing its output to `~/Library/Logs/uplift-connect/update.log`. If the pid is still running, it stops rather than launching a second copy. If the script fails, it reopens the app. A copy outside `~/Applications` and `/Applications` shows **Download Version X.Y.Z…** instead, which opens the release page. A development build doesn't check.
 
 ## The installed app and a development build
 
