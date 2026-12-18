@@ -37,28 +37,45 @@ bin_of() {
     ps -p "$1" -ww -o command= 2>/dev/null | sed 's/^[[:space:]]*//'
 }
 
+# A replaced bundle is renamed to .Uplift Connect.app.bak. A process that survived that
+# rename keeps running the backup binary, so its lsof path no longer matches the live app.
+bak_bin() {
+    dest=$1
+    app=${dest%/Contents/MacOS/$executable}
+    printf '%s/.%s.bak/Contents/MacOS/%s\n' "${app%/*}" "${app##*/}" "$executable"
+}
+
+path_is() {
+    pid=$1
+    want=$2
+    cmd=$(bin_of "$pid")
+    [ "$cmd" = "$want" ] && return 0
+    lsof -a -p "$pid" -d txt -Fn 2>/dev/null |
+        awk -v d="$want" '/^n\// { if (substr($0, 2) == d) found = 1 } END { exit !found }'
+}
+
 runs_bin() {
     pid=$1
     dest=$2
-    cmd=$(bin_of "$pid")
-    [ "$cmd" = "$dest" ] && return 0
-    lsof -a -p "$pid" -d txt -Fn 2>/dev/null |
-        awk -v d="$dest" '/^n\// { if (substr($0, 2) == d) found = 1 } END { exit !found }'
+    path_is "$pid" "$dest" && return 0
+    path_is "$pid" "$(bak_bin "$dest")"
 }
 
-# Quits UpliftMenuBar processes whose main binary is $1 (absolute path). Leaves every
-# other copy alone (source builds, the other Applications folder).
+# Quits every UpliftMenuBar process of the install at $1, including a copy still running
+# the backup binary from an earlier update. Leaves other copies alone (source builds, the
+# other Applications folder).
 # UPLIFT_QUIT_PID, set by the menu-bar update, is that app's pid: quit it even if the
 # path match misses, and do not continue while it is still running.
 quit_bin() {
     dest=$1
-    [ -e "$dest" ] || return 0
-    dest=$(realpath "$dest")
+    [ -e "$dest" ] || [ -e "$(bak_bin "$dest")" ] || return 0
+    dest=$(realpath "$dest" 2>/dev/null || printf '%s\n' "$dest")
+    bak=$(bak_bin "$dest")
     pids=
     if [ -n "${UPLIFT_QUIT_PID:-}" ] && kill -0 "$UPLIFT_QUIT_PID" 2>/dev/null; then
         cmd=$(bin_of "$UPLIFT_QUIT_PID")
         case $cmd in
-            "$dest"|*/$executable) pids=$UPLIFT_QUIT_PID ;;
+            "$dest"|"$bak"|*/$executable) pids=$UPLIFT_QUIT_PID ;;
         esac
     fi
     for pid in $(pgrep -x "$executable" || true); do
@@ -132,10 +149,16 @@ install_app() {
         mkdir -p "$app_dir"
     fi
 
-    quit_bin "$app_dir/$app_name/Contents/MacOS/$executable" ||
+    live_bin="$app_dir/$app_name/Contents/MacOS/$executable"
+    quit_bin "$live_bin" ||
         die "Uplift Connect is still running at $app_dir/$app_name; quit it from its menu and run this again"
-    # A menu update passes its pid. Replacing the bundle while that process still runs
-    # leaves the old menu on screen and starts a second copy.
+    # Replacing the bundle while any copy of this install still runs leaves the old menu
+    # on screen and starts a second copy.
+    for pid in $(pgrep -x "$executable" || true); do
+        if runs_bin "$pid" "$live_bin"; then
+            die "Uplift Connect (pid $pid) is still running; quit it from its menu and run this again"
+        fi
+    done
     if [ -n "${UPLIFT_QUIT_PID:-}" ] && kill -0 "$UPLIFT_QUIT_PID" 2>/dev/null; then
         die "Uplift Connect (pid $UPLIFT_QUIT_PID) is still running; quit it from its menu and run this again"
     fi

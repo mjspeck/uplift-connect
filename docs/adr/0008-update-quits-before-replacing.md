@@ -8,7 +8,7 @@
 
 ## Decision
 
-After the user confirms, the app starts `install.sh` with `UPLIFT_QUIT_PID` set to its own pid and stays running. The menu's status line and the update item both read **Updating to Version X.Y.Z…** until `install.sh` quits the app. `install.sh` treats that pid as the copy to stop, and refuses to replace the bundle or open the app while that pid is still alive. Path matching with `ps`, and `lsof` as a fallback, still quits other copies of the same bundle for a terminal install. If the installer exits while this app is still running, the status line says the update did not restart the app.
+After the user confirms, the app starts `install.sh` with `UPLIFT_QUIT_PID` set to its own pid and stays running. The menu's status line and the update item both read **Updating to Version X.Y.Z…** until `install.sh` quits the app. `install.sh` treats that pid as the copy to stop, and refuses to replace the bundle or open the app while any copy of that install is still alive. A copy matches when `ps` or `lsof` shows the live binary or the backup binary left by an earlier replace. If the installer exits while this app is still running, the status line says the update did not restart the app.
 
 ## Alternatives
 
