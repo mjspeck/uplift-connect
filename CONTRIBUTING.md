@@ -47,7 +47,7 @@ Commits and pull request titles follow [Conventional Commits](https://www.conven
 
 - Branch from `main` with a `type/description` name, such as `fix/reconnect-after-sleep`.
 - Fill in the pull request template. Say how you tested it, including on a real desk if your change touches Bluetooth or tracking.
-- Merging needs the CI, CodeQL, Conventional Commits, secret-scanning, and dependency-review checks to pass. CodeRabbit reviews every pull request: fix what's valid, and reply to each comment with the fix or why it doesn't apply.
+- Merging needs the CI, CodeQL, Conventional Commits, secret-scanning, and dependency-review checks to pass.
 - Pull requests merge with a merge commit, so keep your commits tidy: squash `fixup!` commits before review rather than pushing them.
 
 ## License
