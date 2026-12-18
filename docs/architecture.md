@@ -67,6 +67,8 @@ flowchart TB
 | `StandingGoal`           | `UpliftTracking` | Standing-time, share, and sitting-limit targets, the presets, and judging a day; shared with `goals.py`          |
 | `HistoryView`            | `UpliftHistory`  | The history window's charts and totals; `RenderScreenshots` draws the README screenshot with it                  |
 | `MoveDeskToPresetIntent` | `UpliftMenuBar`  | The Shortcuts action that moves the desk to a preset. Reaches `DeskController` through `AppDependencyManager`    |
+| `AppUpdater`             | `UpliftMenuBar`  | Checks GitHub for a newer release every 6 hours and runs `install.sh` to install it                              |
+| `ReleaseVersion`         | `UpliftUpdate`   | Parses and orders `X.Y.Z` versions and reads the tag that `releases/latest` redirects to                         |
 
 ### The standing goal
 
@@ -83,6 +85,12 @@ The app defines its Shortcuts action with App Intents (`DeskIntents.swift`). mac
 Shortcuts discovers the intents through `Contents/Resources/Metadata.appintents`, not through the binary. Xcode generates that file for an app target, but SwiftPM builds a plain executable, so `build-app.sh` builds with Swift Build, which writes the module's constant values, and runs `appintentsmetadataprocessor` on them ([ADR 0005](adr/0005-app-intents-metadata-from-build-app.md)). Both variants have the action.
 
 `linkd`, the system service that connects Shortcuts and Siri to the app, rejects an app whose signature has no Team ID. `build-app.sh` therefore signs with an Apple Development certificate when the keychain has one, before falling back to the self-signed identity or ad-hoc signing. Builds without that certificate, including CI's and the release's, list the action, but running it fails.
+
+### Updates
+
+The installed variant asks GitHub for the latest release at launch and every 6 hours. It sends a `HEAD` request to `releases/latest` and reads the `vX.Y.Z` tag it redirects to, the same lookup `install.sh` makes. When that release is newer than `CFBundleShortVersionString`, the menu shows **Update to Version X.Y.Z…**. Confirming it runs `install.sh` from `main` with `UPLIFT_VERSION` and `UPLIFT_NO_CLI=1` ([ADR 0007](adr/0007-update-through-install-script.md)).
+
+The script runs in its own session with none of the app's file descriptors, so it outlives the app it quits and holds neither `tracking.lock` nor `desk.db`. It quits the app, swaps the bundle, and opens the new one, writing its output to `~/Library/Logs/uplift-connect/update.log`. If it fails, it reopens the app. A copy that is still running when the script fails shows the log's path in the status line. A copy outside `~/Applications` and `/Applications` shows **Download Version X.Y.Z…** instead, which opens the release page. A development build doesn't check.
 
 ## The installed app and a development build
 

@@ -10,3 +10,4 @@ Each file records one architecture decision: the context, the decision, the alte
 | [0004](0004-icon-composer-app-icon.md)              | The app icon is an Icon Composer document that build-app.sh compiles with actool                          | Accepted |
 | [0005](0005-app-intents-metadata-from-build-app.md) | build-app.sh generates the App Intents metadata that Siri and Shortcuts read                              | Accepted |
 | [0006](0006-standing-goal-in-desk-db.md)            | The standing goal is one row in desk.db, and every day is judged against it                               | Accepted |
+| [0007](0007-update-through-install-script.md)       | The app updates itself by running install.sh for the latest release                                       | Accepted |

@@ -29,6 +29,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let noGoalItem = NSMenuItem(title: "None", action: nil, keyEquivalent: "")
     private let customGoalItem = NSMenuItem(title: "Custom…", action: nil, keyEquivalent: "")
     private let reminderItem = NSMenuItem(title: "Remind Me to Stand Up", action: nil, keyEquivalent: "")
+    private let updater = AppUpdater()
+    /// Shown once `updater` finds a newer release.
+    private let updateItem = NSMenuItem(title: "", action: #selector(installUpdate), keyEquivalent: "")
     private var goalWindow: NSWindow?
     /// The standing goal as last read from desk.db: on launch, when the menu opens, every 30
     /// seconds while reminders are on, and when this copy sets it.
@@ -130,6 +133,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if isRecorder { self.startRecording() } else { self.tracker.pause() }
             self.refresh()
         }
+        updater.onChange = { [weak self] in self?.refresh() }
+        updater.onFailure = { [weak self] message in
+            self?.statusMessage = message
+            self?.refresh()
+        }
         presence.requiresExternalDisplay = { [weak self] in self?.requireExternalDisplay ?? false }
         if notificationsAvailable {
             UNUserNotificationCenter.current().delegate = self
@@ -137,6 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         goal = try? tracker.standingGoal()
         presence.start()
         controller.start()
+        updater.start()
         // A copy that can't open desk.db must not take the recorder lock: it would
         // advertise recording and drop every write until restarted with a working store.
         if tracker.openError == nil {
@@ -241,6 +250,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             versionItem.isEnabled = false
             menu.addItem(versionItem)
         }
+        updateItem.image = NSImage(systemSymbolName: "arrow.down.circle", accessibilityDescription: nil)
+        updateItem.isHidden = true
+        menu.addItem(updateItem)
         menu.addItem(NSMenuItem(title: "Quit Uplift Connect", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
 
         for item in menu.items where item.action != nil && item.action != #selector(NSApplication.terminate(_:)) {
@@ -488,6 +500,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refresh()
     }
 
+    @objc private func installUpdate() {
+        guard let version = updater.available else { return }
+        guard updater.canInstallInPlace else {
+            // install.sh would add a second copy in Applications rather than replace this one.
+            if let page = updater.releasePage { NSWorkspace.shared.open(page) }
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = "Update Uplift Connect to version \(version)?"
+        alert.informativeText = """
+            Uplift Connect quits, downloads the release from GitHub, and reopens. \
+            macOS then asks for Bluetooth access again. \
+            To update the uplift commands too, run install.sh from the README instead.
+            """
+        alert.addButton(withTitle: "Update")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        updater.install()
+    }
+
     @objc private func toggleTimeAtHeight() {
         showTimeAtHeight.toggle()
         refresh()
@@ -524,6 +557,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusLineItem.title = statusMessage ?? controller.statusLine
         roleItem.title = roleLine ?? ""
         roleItem.isHidden = roleLine == nil
+        if let installing = updater.installing {
+            updateItem.title = "Updating to Version \(installing)…"
+            updateItem.isEnabled = false
+        } else if let available = updater.available {
+            updateItem.title = updater.canInstallInPlace
+                ? "Update to Version \(available)…"
+                : "Download Version \(available)…"
+            updateItem.isEnabled = true
+        }
+        updateItem.isHidden = updater.installing == nil && updater.available == nil
         guard let button = statusItem?.button else { return }
         let badge = AppVariant.isDevelopmentBuild ? "DEV " : ""
         if let height = controller.height {
