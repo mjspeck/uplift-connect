@@ -189,17 +189,17 @@ public struct HistoryView: View {
         let dailyGoal = grouping == .day ? goal : nil
         return Chart {
             ForEach(usage) { bucket in
-                // Standing at the bottom, so it reads against the goal line.
-                BarMark(
-                    x: .value("Time", bucket.start, unit: grouping.unit),
-                    y: .value("Amount", bucket.totals.standing / grouping.scale)
-                )
-                .foregroundStyle(by: .value("Posture", "Standing"))
+                // Standing on top of sitting; the ✓ goes on the top mark.
                 BarMark(
                     x: .value("Time", bucket.start, unit: grouping.unit),
                     y: .value("Amount", bucket.totals.sitting / grouping.scale)
                 )
                 .foregroundStyle(by: .value("Posture", "Sitting"))
+                BarMark(
+                    x: .value("Time", bucket.start, unit: grouping.unit),
+                    y: .value("Amount", bucket.totals.standing / grouping.scale)
+                )
+                .foregroundStyle(by: .value("Posture", "Standing"))
                 .annotation(position: .top, spacing: 2) {
                     if dailyGoal?.isMet(by: bucket.totals) == true {
                         Image(systemName: "checkmark.circle.fill")

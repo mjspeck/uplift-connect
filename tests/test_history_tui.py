@@ -1,4 +1,5 @@
 import asyncio
+import re
 import sqlite3
 from contextlib import closing
 from datetime import date, datetime, timedelta
@@ -51,6 +52,36 @@ def test_summary_shows_total_time_at_desk(tmp_path):
     assert "Sitting 0h 40m" in text
     assert "Standing 0h 50m" in text
     assert "Total Time at Desk 1h 30m" in text
+
+
+def test_every_day_with_time_shows_a_bar_of_the_same_width(tmp_path):
+    db = empty_log(tmp_path)
+    with closing(sqlite3.connect(db)) as con, con:
+        con.executemany(
+            'INSERT INTO segments (start, "end", height_in) VALUES (?, ?, ?)',
+            [
+                # 4 h sitting on two days with a day between them, then 6 min standing alone.
+                (datetime(2026, 12, 5, 9).timestamp(), datetime(2026, 12, 5, 13).timestamp(), 27.5),
+                (datetime(2026, 12, 7, 9).timestamp(), datetime(2026, 12, 7, 13).timestamp(), 27.5),
+                (datetime(2026, 12, 8, 9).timestamp(), datetime(2026, 12, 8, 9, 6).timestamp(), 41.4),
+            ],
+        )
+
+    async def chart_lines() -> list[str]:
+        app = HistoryApp(db_path=db, today=date(2026, 12, 8))
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.press("1")
+            return re.sub(r"\x1b\[[0-9;]*m", "", app.query_one(PlotextPlot).plt.build()).splitlines()
+
+    lines = asyncio.run(chart_lines())
+    labels = next(line for line in lines if "Tue 08" in line)
+    bottom = next(line for line in lines if line.startswith("0.00"))
+    column = labels.index("Tue 08")
+    # Less than one row of the 4-hour scale, on a day with no sitting bar under it.
+    assert "█" in bottom[column : column + len("Tue 08")]
+    widths = [len(run) for run in re.findall("█+", bottom.split("┤", 1)[1])]
+    # Bars land on whole cells, so their widths can differ by one.
+    assert len(widths) == 3 and max(widths) - min(widths) <= 1
 
 
 def hours_starting(*starts: datetime) -> list[HourUsage]:

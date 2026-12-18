@@ -99,7 +99,7 @@ The status item shows the desk height (e.g. `41.4″`), and optionally how long 
 
 The **history window** charts sitting vs standing time hour by hour for today, or per day for the last 7, 30, or 90 days, a year, or any custom date range, with sitting, standing, and total time at the desk, standing share, and average standing time per tracked day. Ranges longer than about three months are shown per week.
 
-With a [standing goal](#standing-goals), the per-day chart stacks standing time at the bottom of each bar, draws the goal's daily standing time as a dashed line, marks each day that met the goal with ✓, and counts the days met.
+The bars stack standing time on top of sitting time. With a [standing goal](#standing-goals), the per-day chart draws the goal's daily standing time as a dashed line, marks each day that met the goal with ✓, and counts the days met.
 
 Switch **Totals | Timeline** to see _when_ you sat and stood instead: one row per day on a 00:00–24:00 axis, with a blue block for each stretch of sitting, a green one for standing, and blank space while you were away. Hover over a block for its start, end, duration, and height. Spans across midnight continue on the next day's row, and daylight-saving days stay on the clock: a skipped hour stays blank, and a repeated hour is drawn twice over the same stretch. The timeline covers ranges of up to 31 days; longer ranges show totals, and days that met the goal have ✓ after their date. The window remembers the choice.
 
