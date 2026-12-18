@@ -11,4 +11,4 @@ Each file records one architecture decision: the context, the decision, the alte
 | [0005](0005-app-intents-metadata-from-build-app.md) | build-app.sh generates the App Intents metadata that Siri and Shortcuts read                              | Accepted           |
 | [0006](0006-standing-goal-in-desk-db.md)            | The standing goal is one row in desk.db, and every day is judged against it                               | Accepted           |
 | [0007](0007-update-through-install-script.md)       | The app updates itself by running install.sh for the latest release                                       | Superseded by 0008 |
-| [0008](0008-update-quits-before-replacing.md)       | A menu update quits the app before install.sh replaces the bundle                                         | Accepted           |
+| [0008](0008-update-quits-before-replacing.md)       | A menu update stays visible until install.sh quits the app                                                | Accepted           |

@@ -84,8 +84,7 @@ final class AppUpdater {
     /// quits this app, swaps the bundle, and opens the new one. It runs in its own session with
     /// none of this app's file descriptors, so it outlives the app and the new app can take the
     /// recorder lock at once. If it fails after quitting the app, the wrapper reopens the app.
-    /// The caller quits this app once the installer has started, so the old menu cannot stay up
-    /// if install.sh fails to find the process.
+    /// The menu stays up and shows the update in progress until install.sh quits this app.
     func install() {
         guard let version = available, installing == nil else { return }
         let wrapper = """
@@ -137,7 +136,12 @@ final class AppUpdater {
                 self.installing = nil
                 // WIFEXITED and WEXITSTATUS are macros Swift doesn't import.
                 let exitedCleanly = status & 0x7f == 0 && (status >> 8) & 0xff == 0
-                if !exitedCleanly {
+                if exitedCleanly {
+                    // A successful install quits this process. Still running means the old
+                    // copy was left in place, which used to look like the update did nothing.
+                    log.error("install.sh exited 0 but this app is still running")
+                    self.onFailure?("Update didn't restart the app; see ~/Library/Logs/uplift-connect/update.log")
+                } else {
                     log.error("install.sh failed with wait status \(status)")
                     self.onFailure?("Update failed; see ~/Library/Logs/uplift-connect/update.log")
                 }
