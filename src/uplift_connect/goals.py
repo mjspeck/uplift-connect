@@ -100,19 +100,32 @@ class Preset:
     goal: StandingGoal
 
 
-def _preset(key: str, name: str, description: str, standing_min: int, share: float, sitting_min: int) -> Preset:
-    goal = StandingGoal(timedelta(minutes=standing_min), share, timedelta(minutes=sitting_min), key)
+def _preset(
+    key: str, name: str, description: str, share: float, sitting_min: int, standing_min: int | None = None
+) -> Preset:
+    goal = StandingGoal(
+        None if standing_min is None else timedelta(minutes=standing_min),
+        share,
+        timedelta(minutes=sitting_min),
+        key,
+    )
     return Preset(key, name, description, goal)
 
 
-# Keep in step with `StandingGoal.presets` in macos/Sources/UpliftTracking/StandingGoal.swift. The daily standing time
-# is the share of an 8-hour workday.
+# Keep in step with `StandingGoal.presets` in macos/Sources/UpliftTracking/StandingGoal.swift. When a preset sets a
+# daily standing time, it is that preset's share of an 8-hour workday; `balanced` is share-only.
 PRESETS = (
-    _preset("starter", "Getting started", "Stand 10 minutes an hour; add a few minutes each week", 80, 0.17, 50),
-    _preset("waterloo", "1:3 (Waterloo)", "15 minutes standing per 45 sitting (University of Waterloo)", 120, 0.25, 45),
-    _preset("cornell", "20-8-2 (Cornell)", "Every 30 minutes: sit 20, stand 8, move 2 (Cornell)", 128, 0.27, 20),
-    _preset("over-40", "Over 40", "24 minutes standing per 36 sitting", 192, 0.40, 36),
-    _preset("balanced", "1:1 balanced", "Alternate 30 minutes standing and 30 sitting", 240, 0.50, 30),
+    _preset("starter", "Getting started", "Stand 10 minutes an hour; add a few minutes each week", 0.17, 50, 80),
+    _preset("waterloo", "1:3 (Waterloo)", "15 minutes standing per 45 sitting (University of Waterloo)", 0.25, 45, 120),
+    _preset("cornell", "20-8-2 (Cornell)", "Every 30 minutes: sit 20, stand 8, move 2 (Cornell)", 0.27, 20, 128),
+    _preset("over-40", "Over 40", "24 minutes standing per 36 sitting", 0.40, 36, 192),
+    _preset(
+        "balanced",
+        "1:1 balanced",
+        "Stand at least as much as you sit; no daily standing floor",
+        0.50,
+        30,
+    ),
 )
 
 

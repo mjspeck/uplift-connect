@@ -52,6 +52,17 @@ private let hour: TimeInterval = 3600
         #expect(StandingGoal.presets[1].goal.summary == "2h 00m a day · 25% · sit ≤ 45 min")
     }
 
+    @Test func balancedIsShareOnlyWithNoDailyStandingFloor() {
+        let balanced = StandingGoal.presets[4].goal
+        #expect(balanced.dailyStanding == nil)
+        #expect(balanced.standingShare == 0.5)
+        #expect(balanced.sittingLimit == 30 * 60 as TimeInterval)
+        #expect(balanced.summary == "50% · sit ≤ 30 min")
+        // 1:1 on a short day meets it; under 50% fails even with hours of standing.
+        #expect(balanced.isMet(by: UsageTotals(sitting: 20 * 60, standing: 20 * 60)) == true)
+        #expect(balanced.isMet(by: UsageTotals(sitting: 3 * hour, standing: 2 * hour)) == false)
+    }
+
     @Test func storesOneGoalAndClearsIt() throws {
         let store = try UsageStore(url: nil)
         #expect(try store.standingGoal() == nil)
