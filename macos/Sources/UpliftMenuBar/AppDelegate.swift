@@ -510,7 +510,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let alert = NSAlert()
         alert.messageText = "Update Uplift Connect to version \(version)?"
         alert.informativeText = """
-            Uplift Connect quits, downloads the release from GitHub, and reopens. \
+            The menu shows the update in progress. Uplift Connect then quits, installs, and reopens. \
             macOS then asks for Bluetooth access again. \
             To update the uplift commands too, run install.sh from the README instead.
             """
@@ -554,13 +554,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !role.isRecorder {
             dwell = Self.loadDwell()?.clamped(to: .now) ?? HeightDwell()
         }
-        statusLineItem.title = statusMessage ?? controller.statusLine
-        roleItem.title = roleLine ?? ""
-        roleItem.isHidden = roleLine == nil
         if let installing = updater.installing {
+            statusLineItem.title = "Updating to Version \(installing)…"
             updateItem.title = "Updating to Version \(installing)…"
             updateItem.isEnabled = false
-        } else if let available = updater.available {
+        } else {
+            statusLineItem.title = statusMessage ?? controller.statusLine
+        }
+        roleItem.title = roleLine ?? ""
+        roleItem.isHidden = roleLine == nil
+        if updater.installing == nil, let available = updater.available {
             updateItem.title = updater.canInstallInPlace
                 ? "Update to Version \(available)…"
                 : "Download Version \(available)…"
